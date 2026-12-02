@@ -5,11 +5,13 @@
 //   config.js  stages, industries, sources, activity kinds, timings
 //   data.js    synced tables (customers, activities) + sticky-note lists
 //   views.js   Customers list, Pipeline board, one customer's page, add/edit form, CSV export
+//   import.js  Import customers from a spreadsheet (.xlsx / .csv), read in the browser
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
 import { load, save } from '../../storage.js';
 import { STORES, dueFollowUps, staleLeads, completeFollowUp, displayName, daysSince } from './data.js';
 import { customerList, pipeline, customerPage, downloadCsv } from './views.js';
+import { pickAndImport } from './import.js';
 
 loadStyles(new URL('./crew-outreach.css', import.meta.url));
 
@@ -110,7 +112,9 @@ export default {
             'aria-selected': String(current === key),
             onclick: () => ctx.go(key),
           }, tab.label, key === 'pipeline' && due ? h('span', { class: 'crew-count', title: 'Follow-ups due' }, String(due)) : null))),
-        h('button', { class: 'btn ghost', title: 'Download every customer as a spreadsheet (.csv)', onclick: downloadCsv }, 'Export CSV'),
+        h('div', { class: 'crew-nav-actions' },
+          h('button', { class: 'btn ghost', title: 'Add customers from a spreadsheet (.xlsx or .csv)', onclick: () => pickAndImport(ctx) }, 'Import'),
+          h('button', { class: 'btn ghost', title: 'Download every customer as a spreadsheet (.csv)', onclick: downloadCsv }, 'Export CSV')),
       );
     }
 

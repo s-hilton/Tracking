@@ -134,8 +134,8 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
     items.forEach((item) => { if (!outbox[item.id]) outbox[item.id] = { op: 'upsert', v: ++version }; });
   }
 
-  function queue(id, op) {
-    outbox[id] = { op, v: ++version };
+  function queue(ids, op) {
+    [].concat(ids).forEach((id) => { outbox[id] = { op, v: ++version }; });
     save(outboxKey, outbox);
     clearTimeout(flushTimer);
     flushTimer = setTimeout(() => sync(false), 800);
@@ -238,6 +238,15 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
       else items[index] = item;
       persist();
       queue(item.id, 'upsert');
+      emit();
+    },
+    // Add or replace many records at once (one save, one upload), e.g. an import.
+    upsertMany(list) {
+      if (!list.length) return;
+      const byId = new Map(list.map((item) => [item.id, item]));
+      items = [...list.filter((item) => !items.some((i) => i.id === item.id)), ...items.map((i) => byId.get(i.id) ?? i)];
+      persist();
+      queue(list.map((item) => item.id), 'upsert');
       emit();
     },
     remove(id) {
