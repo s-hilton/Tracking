@@ -166,7 +166,7 @@ export function customerPage(ctx) {
 }
 
 // ---- Panels --------------------------------------------------------------------
-function panel(ctx, title, body, actions) {
+export function panel(ctx, title, body, actions) {
   const overlay = h('div', { class: 'crew-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
   const close = () => overlay.remove();
   const onKey = (e) => { if (e.key === 'Escape') { close(); } };
@@ -183,7 +183,7 @@ function panel(ctx, title, body, actions) {
   return overlay;
 }
 
-const field = (label, input, wide = false) => h('label', { class: `crew-field${wide ? ' wide' : ''}` }, h('span', {}, label), input);
+export const field = (label, input, wide = false) => h('label', { class: `crew-field${wide ? ' wide' : ''}` }, h('span', {}, label), input);
 
 export function openEditor(ctx, existing = null) {
   const v = { stage: 'to_contact', source: '', ...existing };
