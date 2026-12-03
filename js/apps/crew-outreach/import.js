@@ -3,9 +3,10 @@
 // Everything happens in the browser: the file is read here and never uploaded
 // anywhere except as the customer records it becomes (synced like any other).
 //
-// Each sheet is checked for a header row with a company-like column (Company,
-// Team or program, Lab or program, …). Sheets without one (overviews, templates,
-// plans) are skipped. Columns are matched by name (see COLUMNS); anything not
+// Each sheet is checked for a header row with at least three recognised columns,
+// one of them saying who it is: a company-like column (Company, Team or program,
+// Lab, …), a university or institution, or a person's name (Name, Professor, …).
+// Sheets without one (overviews, templates, plans) are skipped. Columns are matched by name (see COLUMNS); anything not
 // matched is kept in Notes as "Header: value". The sheet's name becomes the
 // Industry, so the Industry filter works as a filter by list.
 import { h } from '../../ui.js';
@@ -125,10 +126,12 @@ export async function readSpreadsheet(file) {
 
 // ---- Matching columns -------------------------------------------------------------
 const COLUMNS = {
-  company: ['company', 'company name', 'organization', 'organisation', 'account', 'team or program', 'team or organization', 'program or method', 'lab or program', 'channel'],
-  parent: ['university', 'university or organizer'], // added to the company: "Space Systems Laboratory (MIT)"
-  name: ['contact name', 'name', 'contact', 'full name'],
-  position: ['position', 'title', 'job title', 'role'],
+  company: ['company', 'company name', 'organization', 'organisation', 'account', 'team or program', 'team or organization', 'program or method',
+    'lab or program', 'lab', 'lab name', 'laboratory', 'research group', 'group', 'lab or group', 'channel'],
+  // Added to the company ("Space Systems Laboratory (MIT)"), or is the company when there's no lab or team column.
+  parent: ['university', 'university or organizer', 'institution', 'school', 'college', 'university or institution'],
+  name: ['contact name', 'name', 'contact', 'full name', 'professor', 'professor name', 'faculty', 'faculty name', 'researcher', 'person', 'pi'],
+  position: ['position', 'title', 'job title', 'role', 'academic title'],
   email: ['email', 'email address', 'e-mail', 'email, linkedin, or profile', 'email or linkedin'],
   phone: ['phone', 'phone number'],
   linkedin: ['linkedin'],
@@ -137,7 +140,7 @@ const COLUMNS = {
   companySize: ['team', 'team size', 'company size', 'size', 'employees'],
   industry: ['industry'],
   status: ['status', 'stage'],
-  tags: ['priority', 'tier', 'category', 'type', 'field', 'tags'],
+  tags: ['priority', 'tier', 'category', 'type', 'field', 'department', 'dept', 'tags'],
   dates: ['date sent', 'follow-up 1', 'follow-up 2', 'last contacted', 'date contacted'],
   nextFollowUp: ['next follow-up', 'next follow up'],
   notes: ['notes'],
@@ -174,12 +177,15 @@ function isoDate(v) {
 }
 
 const EMAIL = /[^\s@;,()<>]+@[^\s@;,()<>]+\.[a-z]{2,}/i;
-const keyOf = (company, name) => norm(company || name).replace(/[^a-z0-9]+/g, '');
+const squash = (s) => norm(s).replace(/[^a-z0-9]+/g, '');
 
 // One sheet → { name, header, records } or null if it isn't a contact list.
-function parseSheet(sheet) {
+export function parseSheet(sheet) {
   if (sheet.hidden) return null;
-  const at = sheet.rows.slice(0, 10).findIndex((row) => row.some((c) => fieldFor(c) === 'company'));
+  const at = sheet.rows.slice(0, 10).findIndex((row) => {
+    const found = row.map(fieldFor).filter(Boolean);
+    return found.length >= 3 && found.some((f) => f === 'company' || f === 'parent' || f === 'name');
+  });
   if (at < 0) return null;
   const header = sheet.rows[at].map((c) => String(c ?? '').trim());
   const fields = header.map(fieldFor);
@@ -222,7 +228,6 @@ function parseSheet(sheet) {
     notes.push(...get('notes'));
 
     records.push({
-      key: keyOf(company, name),
       name,
       position: one('position'),
       company,
@@ -244,16 +249,30 @@ function parseSheet(sheet) {
   return { name: sheet.name, header, records };
 }
 
-// The records to add from the chosen sheets: skip anyone already in Outreach
-// (same company, or same name when there's no company) and repeats across sheets.
-function plan(lists) {
-  const seen = new Set(customers.all().map((c) => keyOf(c.company, c.name)));
+// The records to add from the chosen sheets, skipping anyone already in Outreach
+// and repeats across sheets. Same company counts as a repeat unless both rows name
+// different people, so ten professors at one university are ten customers, but a
+// company listed on two sheets (or already added by hand) is only added once.
+export function plan(lists, existing = customers.all()) {
+  const seen = new Map(); // company -> Set of names ('' = no person named)
+  const mark = (c) => {
+    const co = squash(c.company);
+    if (!seen.has(co)) seen.set(co, new Set());
+    seen.get(co).add(squash(c.name));
+  };
+  const isRepeat = (r) => {
+    const names = seen.get(squash(r.company));
+    if (!names) return false;
+    const name = squash(r.name);
+    return !r.company ? names.has(name) : names.has(name) || names.has('') || !name;
+  };
+  existing.forEach(mark);
   const add = [];
   let skipped = 0;
   for (const list of lists) {
     for (const r of list.records) {
-      if (!r.key || seen.has(r.key)) { skipped++; continue; }
-      seen.add(r.key);
+      if (isRepeat(r)) { skipped++; continue; }
+      mark(r);
       add.push(r);
     }
   }
@@ -263,7 +282,7 @@ function plan(lists) {
 function toCustomers(records) {
   const now = Date.now();
   // Newest first in the list, so give earlier rows a later "updated" to keep the sheet's order.
-  return records.map(({ key, ...r }, i) => ({
+  return records.map((r, i) => ({
     ...r,
     id: uid(),
     stageEntered: now,
@@ -312,9 +331,9 @@ function openImport(ctx, fileName, sheets) {
       ? h('div', { class: 'crew-import-sheets' }, ...lists.map((l) => h('label', { class: 'crew-import-sheet' },
         h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) chosen.add(l.name); else chosen.delete(l.name); refresh(); } }),
         h('span', {}, l.name), h('span', { class: 'muted' }, `${l.records.length}`))))
-      : h('p', {}, 'No sheet in this file has a Company (or Team, Program, Lab, Channel) column.'),
+      : h('p', {}, 'No sheet in this file looks like a contact list: each needs a header row with a Company, Lab, University or Name column.'),
     ignored.length ? h('p', { class: 'muted small' }, `Not contact lists, left out: ${ignored.join(', ')}.`) : null,
-    h('p', { class: 'muted small' }, 'Each sheet\'s name becomes the Industry, so you can filter by list. Priority, tier and category become tags; contact name, position, email, website, city and team size fill their own fields; everything else goes into Notes. Everyone starts in "To contact" unless the Status column says otherwise.'),
+    h('p', { class: 'muted small' }, 'Each sheet\'s name becomes the Industry, so you can filter by list. Priority, tier, category and department become tags; name, position, email, website, city and team size fill their own fields; everything else goes into Notes. Everyone starts in "To contact" unless the Status column says otherwise.'),
     summary);
 
   const overlay = panel(ctx, `Import from ${fileName}`, body, {
