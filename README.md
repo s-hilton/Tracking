@@ -6,7 +6,7 @@ A personal dashboard that works like a desktop: tap an icon and the app opens in
 - **Phone:** you get a home screen of icons. Apps open full screen, and the bottom bar has **All apps**, **Home** and **Open apps** (switcher) buttons.
 - **Installable:** it's a Progressive Web App (PWA), so it can be added to a phone home screen or installed on a computer, opens without browser chrome and keeps working offline.
 
-**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
+**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, wanted cards at your price and stale card prices, unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
 
 ## Built-in apps
 
@@ -22,6 +22,7 @@ A personal dashboard that works like a desktop: tap an icon and the app opens in
 | Land Search *(Astra Retrieval folder)* | Go through every government in the country for ground-station sites: **Governments** (state → county → city/town/township drop-downs from the Census Bureau, plus tribal nations); **School districts** (every district in each state from the Census Bureau, with phone, office, enrollment and school counts from the NCES directory); each one gets its map/GIS data link, website, phone, current leadership (Wikidata), contacts, parcels of interest and notes, marked Interested / Maybe / Not interested; **Institutions** on a map (universities & colleges from IPEDS, museums and planetariums from OpenStreetMap + Wikidata) with the same interest tracking; a **Pipeline** of everything marked Interested (found → contacted → talking → agreement / declined) with an activity log and follow-ups a week out that land on the sticky note; **Coverage** notes what's connected and has a connection check |
 | Investors *(Astra Retrieval folder)* | Fundraising tracker: rounds, investors with contact info and people, stages (to contact → contacted → following up → meeting → due diligence → term sheet → committed / passed), why they passed, "keep in mind" firms carried into the next round, an investor-update list, Paste from spreadsheet (websites, emails, contact links) and Export to Excel |
 | Outreach *(Crew Orchard folder)* | Crew Orchard customer outreach: everyone you reach out to with name, position, company, industry, company size, location, email, phone, LinkedIn, website and how you found them; a searchable **Customers** list (filter by stage or industry), a **Pipeline** board (to contact → contacted → following up → replied → meeting / demo → trial / pilot → customer / not interested), a timeline per person ("Log contact"), follow-ups that land on the sticky note, **Import** from a spreadsheet (.xlsx with several sheets, or .csv: any sheet with a Company, Lab, University or Name column; each sheet's name becomes the industry, matching columns fill their fields, the rest goes to notes, duplicates are skipped) and Export CSV |
+| Card Tracking | Pokémon and Magic cards, kept in a room with shelves (its own look: lamp-lit wood, brass labels, sleeved and slabbed cards). **The Collection** cabinet: every card at its exact printing (searched on Scryfall / the Pokémon TCG API), with set, year, number, finish, parallel/variant, serial number (/99), language, raw condition or grade (PSA / BGS / CGC / SGC / TAG + cert), copies, what you paid, your own value, tags, notes and your own photo; which deck, binder or bulk box each copy is in; prices from TCGplayer (market), Mana Pool and eBay (graded, active listings), with totals for value, cost and gain. A **Wantlist** (wanted cards at or under your price land on the sticky note) and a **Ledger** of buys, sells and trades that updates the collection and works out profit/loss. **Import** a Moxfield collection CSV or paste a list. Shelves for **Decks** (divided by format), **Binders** and **Bulk** |
 
 **Web apps:** in Settings → Web apps you can add any website. It gets the site's own icon, and it opens inside a window. Some sites (Google, Facebook, banks, …) refuse to be shown inside other pages. For those, use the **Open in tab** button in the window's toolbar.
 
@@ -98,15 +99,27 @@ js/apps/land-search/         the Land Search app (inside Astra Retrieval): gover
                                 contacts, parcels of interest…), data.js,
                                 sources.js (Census TIGERweb + OpenStreetMap), contacts.js (Wikidata), config.js, geo.js
                                 ⇄ supabase/migrations/*_land_sites*.sql
+js/apps/card-tracking/        the Card Tracking app: card-tracking.js (entry), room.js (the room and its shelves),
+                                collection.js (collection / wantlist / ledger tabs), card-editor.js (one card),
+                                ledger.js (buys, sells, trades), import.js (Moxfield CSV, pasted lists),
+                                sources.js (Scryfall, Pokémon TCG API, card-prices function), photos.js, data.js, config.js
+                                ⇄ supabase/migrations/*_card_tracking.sql, supabase/functions/card-prices (Mana Pool + eBay)
 js/folder.js                  createFolder() helper used by folders
 js/todos.js                   the dashboard's to-do sticky note (gathers every app's todos())
 js/intents.js                 open an app at a particular record (used by the sticky note)
 
 supabase/migrations/          database tables, applied by GitHub Actions
-.github/workflows/supabase.yml   the Action that applies them
+supabase/functions/           Edge Functions (server code), deployed by the same Action
+.github/workflows/supabase.yml   the Action that applies migrations and deploys functions
 ```
 
 Apps only depend on the shared helpers in `js/` (never on each other).
+
+## Card Tracking: price sources
+
+- **TCGplayer market prices** come through Scryfall (Magic) and the Pokémon TCG API (Pokémon), straight from the browser, no keys. (TCGplayer's own API is closed to new developers; these two publish TCGplayer's market prices.)
+- **Mana Pool** (Magic) and **eBay** (graded cards) go through the `card-prices` Edge Function, so you need to be signed in. eBay needs a developer keyset: create one at developer.ebay.com (Production → App ID and Cert ID), then add them in Supabase → Edge Functions → Secrets as `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`. eBay's numbers are the median of **active** fixed-price listings (eBay's sold-price API isn't open to most developers); every card also links to eBay's sold listings so you can check comps by hand and set **Your own value**.
+- Photos are stored in the private `card-photos` storage bucket when signed in.
 
 ## Adding your own app
 
