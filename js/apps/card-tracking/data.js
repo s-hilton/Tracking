@@ -362,3 +362,29 @@ export function addCopies(record, qty, placeId = '') {
   }
   return saveItem({ ...next, id: undefined, quantity: qty, placements: placeId ? [{ placeId, qty }] : [] });
 }
+
+// Move copies of a card between places.
+//   from: a place id, 'unsorted', or null = every copy wherever it is
+//   to:   a place id, or '' = back to unsorted
+// Returns how many copies moved.
+export function moveCopies(item, from, to, qty = Infinity) {
+  const cur = items.get(item.id) ?? item;
+  const map = new Map((cur.placements ?? []).map((p) => [p.placeId, p.qty]));
+  let unsorted = whereIs(cur).unsorted;
+  let moving = 0;
+  const takeUnsorted = (n) => { const t = Math.min(n, unsorted); unsorted -= t; moving += t; return n - t; };
+  const takeFrom = (id, n) => { const have = map.get(id) ?? 0; const t = Math.min(n, have); map.set(id, have - t); moving += t; return n - t; };
+  if (from === null) {
+    let left = Math.min(qty, cur.quantity - (to ? map.get(to) ?? 0 : unsorted));
+    left = takeUnsorted(left);
+    for (const id of [...map.keys()]) if (id !== to && left > 0) left = takeFrom(id, left);
+  } else if (from === 'unsorted') takeUnsorted(qty);
+  else if (from !== to) takeFrom(from, qty);
+  if (to && moving) map.set(to, (map.get(to) ?? 0) + moving);
+  const placements = [...map.entries()].filter(([, n]) => n > 0).map(([placeId, n]) => ({ placeId, qty: n }));
+  if (moving) saveItem({ ...cur, placements });
+  return moving;
+}
+
+// Copies not in any deck, binder or box, across the whole collection.
+export const unsortedCopies = () => owned().reduce((n, i) => n + whereIs(i).unsorted, 0);

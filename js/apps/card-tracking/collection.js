@@ -3,11 +3,12 @@
 // grouping, a table with inline +/− counts and tradelist counts, a card view,
 // bulk edits on the selected cards, and import/export.
 import { h } from '../../ui.js';
-import { GAMES, FINISHES, CONDITIONS, LANGUAGES, PLACE_KINDS, isShiny } from './config.js';
+import { GAMES, FINISHES, CONDITIONS, LANGUAGES, PLACE_KINDS, GRADERS, isShiny } from './config.js';
 import {
   places, owned, wanted, totals, ledgerTotals, valueOf, whereIs, qtyIn, money, signedMoney, gradeLabel,
-  isGraded, placeCopies, prefs, setPref, PRICE_SOURCES, items, saveItem, saveItems, removeItem,
+  isGraded, moveCopies, prefs, setPref, PRICE_SOURCES, items, saveItem, saveItems, removeItem,
 } from './data.js';
+import { openWhere, fillPlace } from './where.js';
 import { cardFace, panel } from './parts.js';
 import { openCard } from './card-editor.js';
 import { ledger, openDeal } from './ledger.js';
@@ -20,17 +21,31 @@ import { toMoxfieldCsv, toText, download } from './formats.js';
 
 const PAGE = 300;
 
+// Sorts: [label, compare (the usual way round), how that reads, how the reverse reads].
+// The ↓/↑ button next to Sort flips the order.
 const SORTS = {
-  value: ['Price (high → low)', (a, b) => (valueOf(b).value ?? -1) - (valueOf(a).value ?? -1)],
-  total: ['Total (qty × price)', (a, b) => (valueOf(b).value ?? 0) * b.quantity - (valueOf(a).value ?? 0) * a.quantity],
-  name: ['Name', (a, b) => a.name.localeCompare(b.name)],
-  set: ['Set, newest first', (a, b) => (b.releaseYear || '').localeCompare(a.releaseYear || '') || a.setName.localeCompare(b.setName) || a.collectorNumber.localeCompare(b.collectorNumber, undefined, { numeric: true })],
-  number: ['Set & number', (a, b) => a.setCode.localeCompare(b.setCode) || a.collectorNumber.localeCompare(b.collectorNumber, undefined, { numeric: true })],
-  mv: ['Mana value', (a, b) => (a.cmc ?? 99) - (b.cmc ?? 99) || a.name.localeCompare(b.name)],
-  qty: ['Quantity', (a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name)],
-  added: ['Recently added', (a, b) => (b.created ?? 0) - (a.created ?? 0)],
-  gain: ['Gain vs paid', (a, b) => gain(b) - gain(a)],
+  value: ['Price', (a, b) => (valueOf(b).value ?? -1) - (valueOf(a).value ?? -1), 'highest first', 'lowest first'],
+  total: ['Total (qty × price)', (a, b) => (valueOf(b).value ?? 0) * b.quantity - (valueOf(a).value ?? 0) * a.quantity, 'highest first', 'lowest first'],
+  name: ['Name', (a, b) => a.name.localeCompare(b.name), 'A → Z', 'Z → A'],
+  set: ['Set release', (a, b) => (b.releaseYear || '').localeCompare(a.releaseYear || '') || a.setName.localeCompare(b.setName) || a.collectorNumber.localeCompare(b.collectorNumber, undefined, { numeric: true }), 'newest first', 'oldest first'],
+  number: ['Set & number', (a, b) => a.setCode.localeCompare(b.setCode) || a.collectorNumber.localeCompare(b.collectorNumber, undefined, { numeric: true }), 'A → Z', 'Z → A'],
+  mv: ['Mana value', (a, b) => (a.cmc ?? 99) - (b.cmc ?? 99) || a.name.localeCompare(b.name), 'lowest first', 'highest first'],
+  qty: ['Quantity', (a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name), 'most first', 'fewest first'],
+  added: ['Date added', (a, b) => (b.created ?? 0) - (a.created ?? 0), 'newest first', 'oldest first'],
+  paid: ['What you paid', (a, b) => (b.paid ?? -1) - (a.paid ?? -1), 'highest first', 'lowest first'],
+  gain: ['Gain vs paid', (a, b) => gain(b) - gain(a), 'biggest gain first', 'biggest loss first'],
+  rarity: ['Rarity', (a, b) => rarityRank(a) - rarityRank(b) || a.name.localeCompare(b.name), 'rarest first', 'commonest first'],
 };
+const rarityRank = (i) => { const r = RARITY_ORDER.indexOf((i.rarity || '').toLowerCase()); return r < 0 ? 99 : r; };
+
+// Ways to look at the cards.
+const VIEWS = {
+  list: ['☰', 'Table', 'Every detail in columns, with −/+ counts'],
+  text: ['≡', 'List', 'A compact text list, like a deck list'],
+  grid: ['▦', 'Cards', 'Card pictures'],
+  binder: ['📖', 'Binder', 'Binder pages, nine pockets a page'],
+};
+const SIZES = { s: 'Small', m: 'Medium', l: 'Large' };
 const gain = (i) => (i.paid == null || valueOf(i).value == null ? -Infinity : valueOf(i).value - i.paid);
 
 const MAIN_TYPES = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Pokémon', 'Trainer', 'Energy'];
@@ -112,7 +127,8 @@ function baseList(ctx, place) {
 
 function visible(ctx, place) {
   const match = matcher(ctx.state.query);
-  return baseList(ctx, place).filter(match).sort(SORTS[ctx.state.sort]?.[1] ?? SORTS.value[1]);
+  const list = baseList(ctx, place).filter(match).sort(SORTS[ctx.state.sort]?.[1] ?? SORTS.value[1]);
+  return ctx.state.reverse ? list.reverse() : list;
 }
 
 function cards(ctx, place) {
@@ -138,11 +154,15 @@ function cards(ctx, place) {
     select('Game', state.game, [['', 'Both games'], ...Object.entries(GAMES).map(([k, g]) => [k, g.label])], (e) => { state.game = e.target.value; ctx.refresh(); }),
     want ? null : select('Where', state.placeId, [['', 'Everywhere'], ['unsorted', 'Unsorted'], ...shelfPlaces.map((p) => [p.id, `${PLACE_KINDS[p.kind].label}: ${p.name}`])], (e) => ctx.go('collection', { placeId: e.target.value })),
     select('Group by', state.group ?? '', Object.entries(GROUPS).map(([k, [label]]) => [k, k ? `Group: ${label}` : label]), (e) => { state.group = e.target.value; ctx.refresh(); }),
-    select('Sort', state.sort, Object.entries(SORTS).map(([k, [label]]) => [k, `Sort: ${label}`]), (e) => { state.sort = e.target.value; ctx.refresh(); }),
+    h('div', { class: 'ct-sortbox' },
+      select('Sort', state.sort, Object.entries(SORTS).map(([k, [label]]) => [k, `Sort: ${label}`]), (e) => { state.sort = e.target.value; state.reverse = false; ctx.refresh(); }),
+      (() => { const [, , fwd, back] = SORTS[state.sort] ?? SORTS.value; return h('button', { class: 'ct-btn small ct-dir', title: `Now ${state.reverse ? back : fwd}. Click for ${state.reverse ? fwd : back}.`, 'aria-label': `Order: ${state.reverse ? back : fwd}`, onclick: () => { state.reverse = !state.reverse; ctx.refresh(); } }, state.reverse ? '↑' : '↓', h('small', {}, ` ${state.reverse ? back : fwd}`)); })()),
     select('Price source', prefs().priceSource, Object.entries(PRICE_SOURCES), (e) => setPref('priceSource', e.target.value)),
+    h('button', { class: `ct-btn small${state.query.includes(':') || /[<>=]/.test(state.query) ? ' on' : ''}`, title: 'Filter by set, colour, type, price, where it is…', onclick: () => openFilters(ctx) }, '⚲ Filters'),
     h('div', { class: 'ct-seg', role: 'group', 'aria-label': 'View' },
-      h('button', { class: state.layout === 'list' ? 'on' : '', title: 'Table', onclick: () => { state.layout = 'list'; ctx.refresh(); } }, '☰ Table'),
-      h('button', { class: state.layout === 'grid' ? 'on' : '', title: 'Card images', onclick: () => { state.layout = 'grid'; ctx.refresh(); } }, '▦ Cards')));
+      ...Object.entries(VIEWS).map(([k, [icon, label, tip]]) => h('button', { class: state.layout === k ? 'on' : '', title: tip, 'aria-pressed': String(state.layout === k), onclick: () => { state.layout = k; ctx.refresh(); } }, `${icon} ${label}`))),
+    ['grid', 'binder'].includes(state.layout) ? h('div', { class: 'ct-seg small', role: 'group', 'aria-label': 'Card size' },
+      ...Object.entries(SIZES).map(([k, label]) => h('button', { class: (state.size ?? 'm') === k ? 'on' : '', title: `${label} cards`, onclick: () => { state.size = k; ctx.refresh(); } }, k.toUpperCase()))) : null);
 
   const chips = h('div', { class: 'ct-chips' }, ...CHIPS.map(([t, label]) => h('button', { class: `ct-chip${hasToken(t) ? ' on' : ''}`, onclick: () => toggleToken(t) }, label)),
     h('span', { class: 'ct-dim small ct-count' }, `${list.length.toLocaleString()} of ${baseList(ctx, place).length.toLocaleString()} shown`));
@@ -152,7 +172,7 @@ function cards(ctx, place) {
 
   let body;
   if (!items.all().length) body = welcome(ctx);
-  else if (!list.length) body = h('p', { class: 'ct-empty' }, want ? 'Your wantlist is empty. Add a card you\'re hunting for with the box above.' : 'No cards match.');
+  else if (!list.length) body = h('p', { class: 'ct-empty' }, want ? 'Your wantlist is empty. Add a card you\'re hunting for with the box above.' : state.placeId === 'unsorted' && !state.query ? 'Nothing to sort: every card is in a deck, binder or box.' : place && !state.query ? `${place.name} is empty. Use "Put cards from your collection" above.` : 'No cards match.');
   else {
     const groupFn = GROUPS[state.group ?? '']?.[1];
     const groups = groupFn ? groupBy(shown, groupFn, state.group) : [[null, shown]];
@@ -160,12 +180,18 @@ function cards(ctx, place) {
       const t = totals(part);
       return h('section', { class: 'ct-group' },
         title ? h('h3', { class: 'ct-group-head' }, h('span', {}, title), h('small', {}, `${t.copies} card${t.copies === 1 ? '' : 's'} · ${money(t.value)}`)) : null,
-        state.layout === 'grid' ? grid(ctx, part, want) : table(ctx, part, want));
+        state.layout === 'grid' ? grid(ctx, part, want)
+          : state.layout === 'binder' ? binderPages(ctx, part, want)
+            : state.layout === 'text' ? textList(ctx, part, want)
+              : table(ctx, part, want));
     }));
   }
 
   return h('div', { class: 'ct-cards' },
     quickAdd(ctx),
+    place ? h('div', { class: 'ct-place-tools' },
+      h('button', { class: 'ct-btn gold', onclick: () => fillPlace(ctx, place) }, `+ Put cards from your collection in ${place.name}`),
+      h('span', { class: 'ct-dim small' }, 'or type a new card above to buy it straight into here.')) : null,
     want ? wantStrip(list) : statsStrip(list, { place }),
     toolbar,
     chips,
@@ -258,7 +284,7 @@ function qtyStepper(ctx, item, key = 'quantity') {
 
 function grid(ctx, list, want) {
   const { state } = ctx;
-  return h('div', { class: 'ct-grid' }, ...list.map((item) => h('div', {
+  return h('div', { class: `ct-grid size-${state.size ?? 'm'}` }, ...list.map((item) => h('div', {
     class: `ct-tile${state.selected.has(item.id) ? ' selected' : ''}`, tabindex: 0, role: 'button',
     onclick: (e) => ((e.shiftKey || e.metaKey || e.ctrlKey || state.selected.size) ? toggleSelect(ctx, item.id) : openCard(ctx, items.get(item.id))),
     onkeydown: (e) => { if (e.key === 'Enter') openCard(ctx, items.get(item.id)); },
@@ -272,6 +298,7 @@ function grid(ctx, list, want) {
   h('span', { class: 'ct-tile-name' }, item.name),
   h('span', { class: 'ct-tile-meta' }, [item.setCode?.toUpperCase(), item.collectorNumber && `#${item.collectorNumber}`].filter(Boolean).join(' '), ' · ', [finishLabel(item), item.variant].filter(Boolean).join(', ')),
   h('span', { class: 'ct-tile-foot' }, h('span', { class: 'ct-cond' }, conditionLabel(item), item.language !== 'en' ? ` · ${item.language.toUpperCase()}` : ''), priceTag(item, want)),
+  want ? null : whereButton(ctx, item, 'ct-tile-where'),
   want ? h('button', { class: 'ct-got', title: 'You got it: log the buy and move it to your collection', onclick: (e) => { e.stopPropagation(); openDeal(ctx, 'buy', { want: items.get(item.id) }); } }, '✓ Got it') : null)));
 }
 
@@ -310,12 +337,128 @@ function table(ctx, list, want) {
       h('td', { class: isShiny(item.finish) ? 'ct-foiltext' : '' }, [finishLabel(item), item.variant].filter(Boolean).join(' · ')),
       want ? null : h('td', {}, conditionLabel(item)),
       h('td', {}, item.language.toUpperCase()),
-      want ? null : h('td', { class: 'ct-where-cell' }, [...where.list.map((p) => `${p.place.name}${p.qty > 1 ? ` ×${p.qty}` : ''}`), where.unsorted ? `Unsorted${where.list.length ? ` ×${where.unsorted}` : ''}` : ''].filter(Boolean).join(', ')),
+      want ? null : h('td', { class: 'ct-where-cell' }, whereButton(ctx, full)),
       want ? null : h('td', { class: 'ct-num' }, money(item.paid)),
       h('td', { class: 'ct-num' }, priceTag(item, want)),
       want ? h('td', { class: 'ct-num' }, money(item.targetPrice)) : h('td', { class: 'ct-num' }, money(value == null ? null : value * item.quantity)),
       want ? h('td', {}, h('button', { class: 'ct-got', onclick: (e) => { e.stopPropagation(); openDeal(ctx, 'buy', { want: full }); } }, '✓ Got it')) : null);
     }))));
+}
+
+// "Binder ×2, Unsorted" as a button that opens the where-is-it editor.
+function whereButton(ctx, item, cls = '') {
+  const full = items.get(item.id) ?? item;
+  const where = whereIs(full);
+  const parts = [...where.list.map((p) => h('span', { class: `ct-where-tag ${p.place.kind}` }, p.place.name, p.qty > 1 && p.qty !== full.quantity ? ` ×${p.qty}` : '')),
+    where.unsorted ? h('span', { class: 'ct-where-tag unsorted' }, 'Unsorted', where.list.length ? ` ×${where.unsorted}` : '') : null].filter(Boolean);
+  return h('button', {
+    type: 'button', class: `ct-where-btn ${cls}`, title: 'Say which deck, binder or box these copies are in',
+    onclick: (e) => { e.stopPropagation(); openWhere(ctx, full); },
+  }, ...parts, h('span', { class: 'ct-where-edit', 'aria-hidden': 'true' }, '✎'));
+}
+
+// Compact text list, like a deck list: "4 Lightning Bolt (M10) 146 *F*  NM  $1.20".
+function textList(ctx, list, want) {
+  const { state } = ctx;
+  return h('ul', { class: 'ct-textlist' }, ...list.map((item) => {
+    const full = items.get(item.id) ?? item;
+    const { value } = valueOf(item);
+    return h('li', {
+      tabindex: 0, class: state.selected.has(item.id) ? 'selected' : '',
+      onclick: (e) => ((e.shiftKey || e.metaKey || e.ctrlKey) ? toggleSelect(ctx, item.id) : openCard(ctx, full)),
+      onkeydown: (e) => { if (e.key === 'Enter') openCard(ctx, full); },
+    },
+    h('input', { type: 'checkbox', checked: state.selected.has(item.id), 'aria-label': `Select ${item.name}`, onclick: (e) => e.stopPropagation(), onchange: () => toggleSelect(ctx, item.id) }),
+    h('b', { class: 'ct-tl-qty' }, String(item.quantity)),
+    h('span', { class: 'ct-hover-card ct-tl-name' }, h('span', { class: `ct-name${isShiny(item.finish) ? ' ct-foiltext' : ''}` }, item.name), item.imageUrl ? h('img', { class: 'ct-hover-img', 'data-src': item.imageUrl, alt: '', referrerPolicy: 'no-referrer' }) : null),
+    item.manaCost ? h('span', { class: 'ct-mana' }, manaSymbols(item.manaCost)) : null,
+    h('span', { class: 'ct-tl-set' }, `(${(item.setCode || '?').toUpperCase()}) ${item.collectorNumber}`, isShiny(item.finish) ? ` · ${finishLabel(item)}` : ''),
+    h('span', { class: 'ct-tl-cond' }, want ? '' : conditionLabel(item), item.language !== 'en' ? ` ${item.language.toUpperCase()}` : ''),
+    want ? null : whereButton(ctx, full, 'small'),
+    h('span', { class: 'ct-tl-price' }, money(value == null ? null : value * item.quantity)));
+  }));
+}
+
+// Binder pages: two 3×3 pages side by side, one pocket per copy (up to 4 of a card).
+function binderPages(ctx, list, want) {
+  const { state } = ctx;
+  const pockets = list.flatMap((item) => Array.from({ length: Math.min(item.quantity, 4) }, (_, n) => ({ item, n })));
+  const pages = [];
+  for (let i = 0; i < pockets.length; i += 9) pages.push(pockets.slice(i, i + 9));
+  const spreads = [];
+  for (let i = 0; i < pages.length; i += 2) spreads.push(pages.slice(i, i + 2));
+  return h('div', { class: `ct-binder size-${state.size ?? 'm'}` }, ...spreads.map((spread, s) => h('div', { class: 'ct-binder-spread' },
+    ...spread.map((page, p) => h('div', { class: 'ct-page' },
+      ...Array.from({ length: 9 }, (_, k) => {
+        const pocket = page[k];
+        if (!pocket) return h('div', { class: 'ct-pocket empty' });
+        const { item, n } = pocket;
+        return h('div', {
+          class: `ct-pocket${state.selected.has(item.id) ? ' selected' : ''}`, tabindex: 0, role: 'button', title: `${item.name} · ${money(valueOf(item).value)}`,
+          onclick: (e) => ((e.shiftKey || e.metaKey || e.ctrlKey || state.selected.size) ? toggleSelect(ctx, item.id) : openCard(ctx, items.get(item.id))),
+          onkeydown: (e) => { if (e.key === 'Enter') openCard(ctx, items.get(item.id)); },
+        }, cardFace(item), n === 0 && item.quantity > 4 ? h('span', { class: 'ct-qty' }, `×${item.quantity}`) : null);
+      }),
+      h('span', { class: 'ct-page-no' }, String(s * 2 + p + 1)))))));
+}
+
+// A form that writes search keywords for you.
+function openFilters(ctx) {
+  const { state } = ctx;
+  const val = {};
+  const input = (key, attrs = {}) => h('input', { class: 'ct-input', ...attrs, oninput: (e) => { val[key] = e.target.value; } });
+  const sel = (key, opts) => h('select', { class: 'ct-input', onchange: (e) => { val[key] = e.target.value; } }, h('option', { value: '' }, 'Any'), ...opts.map(([v, t]) => h('option', { value: v }, t)));
+  const colours = new Set();
+  const colourBox = h('div', { class: 'ct-colour-pick' }, ...['W', 'U', 'B', 'R', 'G', 'C'].map((c) => h('label', { class: 'ct-check' },
+    h('input', { type: 'checkbox', onchange: (e) => { if (e.target.checked) colours.add(c); else colours.delete(c); } }), h('i', { class: `ct-pip ${c.toLowerCase()}` }, c))));
+  let exact = false;
+  const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
+  const allPlaces = places.all().sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  const textField = input('text', { value: state.query, placeholder: 'Name or any words' });
+  val.text = state.query;
+
+  panel(ctx, 'Filters', h('div', { class: 'ct-form ct-filters' },
+    h('label', { class: 'ct-field wide' }, h('span', {}, 'Search text'), textField),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Game'), sel('game', Object.entries(GAMES).map(([k, g]) => [k, g.label]))),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Set (code or name)'), input('set', { placeholder: 'mh3, Base Set…' })),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Type contains'), input('type', { placeholder: 'creature, legendary, trainer…' })),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Rarity'), sel('rarity', [['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['mythic', 'Mythic'], ['special', 'Special']])),
+    h('div', { class: 'ct-field wide' }, h('span', {}, 'Colours (Magic)'), h('div', { class: 'ct-row' }, colourBox,
+      h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', onchange: (e) => { exact = e.target.checked; } }), ' exactly these'))),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Finish'), sel('finish', [['foil', 'Any foil / holo'], ['nonfoil', 'Non-foil / normal'], ['etched', 'Etched'], ['holo', 'Holo'], ['reverse', 'Reverse holo']])),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Condition'), sel('cond', Object.entries(CONDITIONS).map(([k, v]) => [k, v]))),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Language'), sel('lang', Object.entries(LANGUAGES))),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Graded'), sel('graded', [['graded', 'Graded only'], ['raw', 'Raw only'], ...GRADERS.map((g) => [`grader:${g.toLowerCase()}`, `${g} only`])])),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Price at least $'), input('min', { type: 'number', min: 0, step: '0.01' })),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Price at most $'), input('max', { type: 'number', min: 0, step: '0.01' })),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Where'), sel('in', [['unsorted', 'Unsorted'], ...allPlaces.map((p) => [p.name, `${PLACE_KINDS[p.kind].label}: ${p.name}`])])),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Tag'), input('tag', { placeholder: 'pc, trade…' })),
+    h('label', { class: 'ct-field' }, h('span', {}, 'Other'), sel('flag', [['is:trade', 'On my tradelist'], ['is:proxy', 'Proxies'], ['is:alter', 'Altered'], ['is:serial', 'Serial numbered'], ['is:photo', 'Has a photo'], ['is:unpriced', 'No price yet'], ['not:proxy', 'No proxies']])),
+    h('p', { class: 'ct-dim small wide' }, 'Filters turn into search keywords in the search box, so you can see and tweak them. Tap ? next to the box for the full list.')), {
+    label: 'Apply',
+    submit(close) {
+      const t = [val.text?.trim()];
+      if (val.game) t.push(`game:${val.game}`);
+      if (val.set?.trim()) t.push(`s:${quote(val.set.trim())}`);
+      if (val.type?.trim()) t.push(`t:${quote(val.type.trim())}`);
+      if (val.rarity) t.push(`r:${val.rarity}`);
+      if (colours.size) t.push(colours.has('C') ? 'c:c' : `c${exact ? '=' : ':'}${[...colours].join('').toLowerCase()}`);
+      if (val.finish) t.push(`is:${val.finish}`);
+      if (val.cond) t.push(`cond:${val.cond.toLowerCase()}`);
+      if (val.lang) t.push(`lang:${val.lang}`);
+      if (val.graded) t.push(val.graded.startsWith('grader:') ? val.graded : `is:${val.graded}`);
+      if (val.min) t.push(`usd>=${val.min}`);
+      if (val.max) t.push(`usd<=${val.max}`);
+      if (val.in) t.push(`in:${quote(val.in.toLowerCase())}`);
+      if (val.tag?.trim()) t.push(`tag:${quote(val.tag.trim())}`);
+      if (val.flag) t.push(val.flag);
+      state.query = t.filter(Boolean).join(' ');
+      state.limit = null;
+      close();
+      ctx.refresh();
+    },
+    extra: h('button', { type: 'button', class: 'ct-btn', onclick: (e) => { state.query = ''; e.target.closest('.ct-overlay').remove(); ctx.refresh(); } }, 'Clear search'),
+  }, { wide: true });
 }
 
 // "{2}{U}{R}" → little coloured pips.
@@ -333,16 +476,21 @@ function bulkBar(ctx, shelfPlaces, want) {
   const chosen = () => [...state.selected].map((id) => items.get(id)).filter(Boolean);
   const n = state.selected.size;
   const apply = (fn) => { saveItems(chosen().map(fn)); ctx.refresh(); };
+  const here = state.placeId && state.placeId !== 'unsorted' ? places.get(state.placeId) : null;
+  const unsortedView = state.placeId === 'unsorted';
   const menu = (label, opts, onpick) => h('select', { class: 'ct-input ct-select', onchange: (e) => { if (e.target.value) onpick(e.target.value); e.target.value = ''; } },
     h('option', { value: '' }, label), ...opts.map(([v, t]) => h('option', { value: v }, t)));
   return h('div', { class: 'ct-selbar' },
     h('strong', {}, `${n} selected`),
     h('button', { class: 'ct-link', onclick: () => { (ctx.visibleIds ?? []).forEach((id) => state.selected.add(id)); ctx.refresh(); } }, `Select all ${ctx.visibleIds?.length ?? ''}`),
     h('button', { class: 'ct-link', onclick: () => { state.selected.clear(); ctx.refresh(); } }, 'Clear'),
-    want ? null : menu('Move to…', shelfPlaces.map((p) => [p.id, `${PLACE_KINDS[p.kind].label}: ${p.name}`]), (placeId) => {
-      chosen().forEach((item) => { const { unsorted } = whereIs(item); placeCopies(item, placeId, qtyIn(item, placeId) + unsorted); });
+    want ? null : menu(here ? `Move out of ${here.name} to…` : 'Move all copies to…', [['', ''], ...shelfPlaces.filter((p) => p.id !== here?.id).map((p) => [p.id, `${PLACE_KINDS[p.kind].label}: ${p.name}`]), ['unsorted', 'Unsorted (no place)']].slice(1), (to) => {
+      // In a place view only the copies in that place move; elsewhere every copy does.
+      const from = here ? here.id : unsortedView ? 'unsorted' : null;
+      chosen().forEach((item) => moveCopies(item, from, to === 'unsorted' ? '' : to));
       ctx.refresh();
     }),
+    here && !want ? h('button', { class: 'ct-btn small', title: `The copies go back to the unsorted pile`, onclick: () => { chosen().forEach((item) => moveCopies(item, here.id, '')); state.selected.clear(); ctx.refresh(); } }, `Take out of ${here.name}`) : null,
     want ? null : menu('Condition…', Object.entries(CONDITIONS), (c) => apply((i) => ({ ...i, condition: c }))),
     menu('Language…', Object.entries(LANGUAGES), (l) => apply((i) => ({ ...i, language: l }))),
     menu('Finish…', [['nonfoil', 'Non-foil (Magic)'], ['foil', 'Foil (Magic)'], ['etched', 'Etched (Magic)'], ['normal', 'Normal (Pokémon)'], ['holofoil', 'Holo (Pokémon)'], ['reverseHolofoil', 'Reverse holo (Pokémon)']], (f) => {

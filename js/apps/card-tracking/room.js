@@ -3,7 +3,7 @@
 // deck boxes (divided by format), binders and bulk boxes.
 import { h } from '../../ui.js';
 import { FORMATS, PLACE_KINDS, PLACE_COLORS, LIGHT_COLOR, GAMES, placeColor } from './config.js';
-import { places, owned, wanted, totals, ledgerTotals, itemsIn, unitValue, money, signedMoney, wantDeals, savePlace, removePlace } from './data.js';
+import { places, owned, wanted, unsortedCopies, totals, ledgerTotals, itemsIn, unitValue, money, signedMoney, wantDeals, savePlace, removePlace } from './data.js';
 import { panel, field, options, cardFace } from './parts.js';
 
 const copiesIn = (placeId) => itemsIn(placeId).reduce((n, i) => n + (i.placements.find((p) => p.placeId === placeId)?.qty ?? 0), 0);
@@ -70,6 +70,17 @@ function shelf(ctx, kind) {
   } else {
     contents = list.map((p) => thing(ctx, p));
   }
+  // The bulk shelf also holds the in-tray: copies that aren't in anything yet.
+  if (kind === 'bulk') {
+    const loose = unsortedCopies();
+    contents.unshift(h('button', {
+      class: `ct-tray${loose ? '' : ' empty'}`, title: loose ? `${loose} card${loose === 1 ? '' : 's'} not in a deck, binder or box yet: sort them` : 'Everything has a home',
+      onclick: () => ctx.go('collection', { tab: 'owned', placeId: 'unsorted', layout: ctx.state.layout === 'binder' ? 'list' : ctx.state.layout }),
+    },
+    h('span', { class: 'ct-tray-cards', 'aria-hidden': 'true' }, loose ? h('i') : null, loose > 1 ? h('i') : null, loose > 2 ? h('i') : null),
+    h('span', { class: 'ct-tray-label' }, 'To sort'),
+    h('span', { class: 'ct-tray-count' }, String(loose))));
+  }
 
   return h('section', { class: `ct-shelf ${kind}` },
     h('h2', { class: 'ct-shelf-sign' }, PLACE_KINDS[kind].shelf),
@@ -85,7 +96,7 @@ function thing(ctx, place) {
     class: `ct-thing ${place.kind}${color === LIGHT_COLOR ? ' light' : ''}`,
     style: `--c:${color}`,
     title: `${place.name}: ${count} card${count === 1 ? '' : 's'}`,
-    onclick: () => ctx.go('collection', { tab: 'owned', placeId: place.id }),
+    onclick: () => ctx.go('collection', { tab: 'owned', placeId: place.id, layout: place.kind === 'binder' ? 'binder' : ctx.state.layout === 'binder' ? 'grid' : ctx.state.layout }),
   },
   h('span', { class: 'ct-thing-name' }, place.name || 'Untitled'),
   h('span', { class: 'ct-thing-count' }, String(count)),

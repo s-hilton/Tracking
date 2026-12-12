@@ -83,6 +83,8 @@ export default {
       game: saved.game ?? '',
       sort: saved.sort ?? 'value',
       layout: saved.layout ?? 'list',
+      reverse: Boolean(saved.reverse),
+      size: saved.size ?? 'm',
       query: '',
       selected: new Set(),
       limit: null,
@@ -117,7 +119,7 @@ export default {
       // Never redraw under an open panel; catch up when it closes.
       if (app.querySelector('.ct-overlay')) { pending = true; return; }
       pending = false;
-      save('cards:ui', { view: state.view === 'import' ? 'collection' : state.view, tab: state.tab, placeId: state.placeId, game: state.game, sort: state.sort, layout: state.layout, group: state.group });
+      save('cards:ui', { view: state.view === 'import' ? 'collection' : state.view, tab: state.tab, placeId: state.placeId, game: state.game, sort: state.sort, layout: state.layout, group: state.group, reverse: state.reverse, size: state.size });
       const scroll = content.scrollTop;
       content.replaceChildren(state.view === 'room' ? room(ctx) : state.view === 'import' ? importer(ctx) : cabinet(ctx));
       content.scrollTop = scroll;
