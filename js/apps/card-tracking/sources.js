@@ -52,6 +52,18 @@ function mtgVariant(card) {
   return bits.join(', ');
 }
 
+// Type, colours and mana value, for search and grouping (double-faced cards: the front).
+const mtgFacts = (card) => {
+  const face = card.card_faces?.[0] ?? {};
+  return {
+    typeLine: card.type_line ?? face.type_line ?? '',
+    colors: (card.colors ?? face.colors ?? []).join(''),
+    manaCost: card.mana_cost ?? face.mana_cost ?? '',
+    cmc: n(card.cmc),
+  };
+};
+export const FACT_KEYS = ['typeLine', 'colors', 'manaCost', 'cmc', 'rarity'];
+
 const mtgImage = (card) => card.image_uris?.normal ?? card.card_faces?.[0]?.image_uris?.normal ?? '';
 
 export function draftFromScryfall(card) {
@@ -68,6 +80,7 @@ export function draftFromScryfall(card) {
     finishes,
     variant: mtgVariant(card),
     language: card.lang ?? 'en',
+    ...mtgFacts(card),
     scryfallId: card.id,
     tcgplayerId: card.tcgplayer_id ? String(card.tcgplayer_id) : '',
     imageUrl: mtgImage(card),
@@ -90,6 +103,25 @@ async function searchMtg(query) {
   let found = await scryfall(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(q)}`);
   if (!found) found = await scryfall(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(query)}`);
   return (found?.data ?? []).slice(0, 120).map(draftFromScryfall);
+}
+
+// Names for the quick-add box.
+export async function cardNames(game, prefix) {
+  if (prefix.trim().length < 2) return [];
+  if (game === 'mtg') return mtgNames(prefix);
+  const q = `name:"${prefix.replace(/["*]/g, '').trim()}*"`;
+  const res = await ptcg(`/cards?q=${encodeURIComponent(q)}&select=name&pageSize=60&orderBy=name`);
+  return [...new Set((res?.data ?? []).map((c) => c.name))].slice(0, 20);
+}
+
+// Every printing of exactly this card name, newest first.
+export async function printingsOf(game, name) {
+  if (game === 'pokemon') {
+    const res = await ptcg(`/cards?q=${encodeURIComponent(`name:"${name.replace(/"/g, '')}"`)}&orderBy=-set.releaseDate&pageSize=250`);
+    return (res?.data ?? []).map(draftFromPtcg);
+  }
+  const found = await scryfall(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(`!"${name.replace(/"/g, '')}" include:extras`)}`);
+  return (found?.data ?? []).map(draftFromScryfall);
 }
 
 export async function mtgNames(prefix) {
@@ -137,6 +169,10 @@ export function draftFromPtcg(card) {
     finishes: finishes.length ? finishes : ['normal'],
     variant: '',
     language: 'en',
+    typeLine: [card.supertype, (card.subtypes ?? []).join(' ')].filter(Boolean).join(' — '),
+    colors: (card.types ?? []).join(' '),
+    manaCost: '',
+    cmc: null,
     ptcgId: card.id,
     imageUrl: card.images?.large ?? card.images?.small ?? '',
     prices: {
@@ -204,7 +240,9 @@ export function refreshAllPrices(onProgress = () => {}) {
   running ??= (async () => {
     const all = items.all();
     const updates = new Map(); // id -> prices
+    const facts = new Map(); // id -> { typeLine, colors, ... } for cards added before these were kept
     const notes = [];
+    const learn = (item, d) => { if (!item.typeLine && d.typeLine) facts.set(item.id, Object.fromEntries(FACT_KEYS.map((k) => [k, d[k] ?? item[k]]))); };
     const patch = (item, key, value) => {
       const prev = updates.get(item.id) ?? { ...item.prices };
       prev[key] = value;
@@ -221,7 +259,7 @@ export function refreshAllPrices(onProgress = () => {}) {
         const res = await scryfall('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map((id) => ({ id })) }) });
         (res?.data ?? []).forEach((c) => byId.set(c.id, draftFromScryfall(c)));
       }
-      mtg.forEach((item) => { const d = byId.get(item.scryfallId); if (d) { patch(item, 'tcgplayer', d.prices.tcgplayer); patch(item, 'links', d.prices.links); } });
+      mtg.forEach((item) => { const d = byId.get(item.scryfallId); if (d) { patch(item, 'tcgplayer', d.prices.tcgplayer); patch(item, 'links', d.prices.links); learn(item, d); } });
     } catch (err) { notes.push(`Scryfall: ${err.message}`); }
 
     // Pokémon: the Pokémon TCG API, 40 ids per request.
@@ -235,7 +273,7 @@ export function refreshAllPrices(onProgress = () => {}) {
         const res = await ptcg(`/cards?q=${encodeURIComponent(q)}&pageSize=250`);
         (res?.data ?? []).forEach((c) => byPk.set(c.id, draftFromPtcg(c)));
       }
-      pk.forEach((item) => { const d = byPk.get(item.ptcgId); if (d) { patch(item, 'tcgplayer', d.prices.tcgplayer); patch(item, 'links', d.prices.links); } });
+      pk.forEach((item) => { const d = byPk.get(item.ptcgId); if (d) { patch(item, 'tcgplayer', d.prices.tcgplayer); patch(item, 'links', d.prices.links); learn(item, d); } });
     } catch (err) { notes.push(`Pokémon TCG API: ${err.message}`); }
 
     // Mana Pool (Magic) and eBay (graded), through the Edge Function when signed in.
@@ -257,7 +295,7 @@ export function refreshAllPrices(onProgress = () => {}) {
     }
 
     const now = Date.now();
-    const changed = all.filter((i) => updates.has(i.id)).map((i) => ({ ...i, prices: updates.get(i.id), pricesAt: now }));
+    const changed = all.filter((i) => updates.has(i.id)).map((i) => ({ ...i, ...facts.get(i.id), prices: updates.get(i.id), pricesAt: now }));
     saveItems(changed);
     return { updated: changed.length, notes };
   })().finally(() => { running = null; });

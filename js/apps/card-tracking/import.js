@@ -1,200 +1,264 @@
-// Bring cards in: a Moxfield collection export (.csv) or a pasted list.
-//
-//   Moxfield: Collection → Export → CSV. Columns used: Count, Name, Edition, Collector Number,
-//             Foil, Condition, Language, Purchase Price, Tags.
-//   Pasted list (Magic): "4 Lightning Bolt (M10) 133 *F*", "1x Sol Ring", "Sol Ring" (Moxfield/Arena text).
-//   Pasted list (Pokémon): "4 Pikachu ex SVI 57" (Pokémon TCG Live export) or just names.
-//
-// Each line is matched to its exact printing (Scryfall / Pokémon TCG API), then added to the
-// collection or wantlist. Copies of a printing you already have are added to that card.
+// The importer, modelled on Moxfield's: drop in a CSV from Moxfield (or ManaBox,
+// Archidekt, Deckbox, TCGplayer, Dragon Shield, Delver Lens, Collectr…) or paste a list,
+// check every line against its exact printing, fix the ones that didn't match, then
+// add them to what you have or replace your collection.
 import { h } from '../../ui.js';
-import { CONDITIONS, LANGUAGES, PLACE_KINDS, GAMES } from './config.js';
-import { items, places, saveItems, blankItem, describe, money, todayIso } from './data.js';
-import { lookupMtg, lookupPokemon } from './sources.js';
-import { panel, field, fill } from './parts.js';
+import { GAMES, FINISHES, CONDITIONS, LANGUAGES, PLACE_KINDS } from './config.js';
+import { items, places, saveItems, blankItem, money, todayIso, owned, entryKey } from './data.js';
+import { lookupMtg, lookupPokemon, searchPrintings } from './sources.js';
+import { parse } from './formats.js';
+import { panel, fill } from './parts.js';
 
-// ---- Parsing ------------------------------------------------------------------------
-export function parseCsv(text) {
-  const rows = [];
-  let row = []; let cell = ''; let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); rows.push(row); row = []; cell = '';
-    } else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((x) => x.trim()));
+const SHOW = 400;
+
+// Kept on ctx so the page survives redraws (e.g. a sync arriving mid-import).
+const fresh = (opts = {}) => ({ step: 'source', game: 'mtg', text: '', fileName: '', format: '', status: 'owned', placeId: '', mode: 'add', rows: [], onlyProblems: false, busy: '', error: '', ...opts });
+
+export function openImport(ctx, opts = {}) {
+  ctx.importState = fresh(opts);
+  ctx.go('import');
 }
 
-const CONDITION_WORDS = { 'near mint': 'NM', mint: 'NM', nm: 'NM', 'lightly played': 'LP', lp: 'LP', excellent: 'LP', 'moderately played': 'MP', mp: 'MP', good: 'MP', 'heavily played': 'HP', hp: 'HP', played: 'HP', damaged: 'DMG', dmg: 'DMG', poor: 'DMG' };
-const LANGUAGE_WORDS = Object.fromEntries(Object.entries(LANGUAGES).map(([code, name]) => [name.toLowerCase(), code]));
-LANGUAGE_WORDS['chinese simplified'] = 'zhs'; LANGUAGE_WORDS['chinese traditional'] = 'zht';
-
-// Moxfield collection CSV → [{ qty, name, set, number, finish, condition, language, paid, tags }]
-export function fromMoxfieldCsv(text) {
-  const [head, ...rows] = parseCsv(text.replace(/^﻿/, ''));
-  if (!head) return [];
-  const col = (name) => head.findIndex((x) => x.trim().toLowerCase() === name);
-  const at = { count: col('count'), name: col('name'), edition: col('edition'), number: col('collector number'), foil: col('foil'), condition: col('condition'), language: col('language'), price: col('purchase price'), tags: col('tags') };
-  if (at.name === -1) throw new Error('This doesn\'t look like a Moxfield export: there\'s no "Name" column.');
-  return rows.map((r) => {
-    const get = (k) => (at[k] >= 0 ? (r[at[k]] ?? '').trim() : '');
-    const foil = get('foil').toLowerCase();
-    return {
-      qty: Math.max(1, parseInt(get('count'), 10) || 1),
-      name: get('name'),
-      set: get('edition'),
-      number: get('number'),
-      finish: foil === 'etched' ? 'etched' : foil ? 'foil' : 'nonfoil',
-      condition: CONDITION_WORDS[get('condition').toLowerCase()] ?? 'NM',
-      language: LANGUAGE_WORDS[get('language').toLowerCase()] ?? 'en',
-      paid: get('price') ? Number(get('price').replace(/[$,]/g, '')) || null : null,
-      tags: get('tags'),
-    };
-  }).filter((r) => r.name);
+export function importer(ctx) {
+  ctx.importState ??= fresh();
+  const s = ctx.importState;
+  const head = h('header', { class: 'ct-cab-head' },
+    h('div', { class: 'ct-cab-title' },
+      h('button', { class: 'ct-btn ghost', onclick: () => ctx.go('collection', {}) }, '← Collection'),
+      h('h1', {}, 'Import cards'),
+      s.format ? h('span', { class: 'ct-place-kind' }, `Detected: ${s.format}`) : null),
+    h('ol', { class: 'ct-steps' },
+      h('li', { class: s.step === 'source' ? 'on' : 'done' }, 'Your list'),
+      h('li', { class: s.step === 'check' ? 'on' : '' }, 'Check & fix'),
+      h('li', {}, 'Import')));
+  return h('div', { class: 'ct-cabinet-view' }, head, s.step === 'source' ? sourceStep(ctx, s) : checkStep(ctx, s));
 }
 
-// Pasted list → same shape. Skips headings like "Sideboard" or "Deck".
-export function fromText(text, game) {
-  return text.split(/\r?\n/).map((raw) => raw.trim()).filter((l) => l && !/^(\/\/|#)/.test(l)).map((line) => {
-    let m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
-    const qty = m ? parseInt(m[1], 10) : 1;
-    let rest = (m ? m[2] : line).trim();
-    let finish = '';
-    if (/\s\*F\*$/i.test(rest)) { finish = 'foil'; rest = rest.replace(/\s\*F\*$/i, ''); }
-    if (/\s\*E\*$/i.test(rest)) { finish = 'etched'; rest = rest.replace(/\s\*E\*$/i, ''); }
-    if (game === 'mtg') {
-      m = rest.match(/^(.+?)\s+\(([A-Za-z0-9]{2,6})\)\s*(\S+)?$/);
-      return m ? { qty, name: m[1], set: m[2], number: m[3] ?? '', finish: finish || 'nonfoil' } : { qty, name: rest, finish: finish || 'nonfoil' };
-    }
-    m = rest.match(/^(.+?)\s+([A-Z0-9-]{2,6})\s+([A-Za-z0-9]+)$/);
-    return m ? { qty, name: m[1], set: m[2], number: m[3] } : { qty, name: rest };
-  }).filter((r) => r.name && !/^(deck|sideboard|commander|companion|maybeboard|pok[eé]mon|trainer|energy)(:|\s*\(\d+\))?$/i.test(r.name));
-}
-
-// ---- Matching to printings and saving ----------------------------------------------------
-const sameCopy = (a, b) => a.status === b.status && a.game === b.game
-  && (a.scryfallId || a.ptcgId || a.name) === (b.scryfallId || b.ptcgId || b.name)
-  && a.finish === b.finish && a.condition === b.condition && a.language === b.language && !a.grader && !b.grader;
-
-function toItems(rows, drafts, { status, placeId, game }) {
-  return rows.map((r, i) => {
-    const d = drafts[i];
-    const { finishes = [], ...draft } = d ?? {};
-    const finish = r.finish && (!finishes.length || finishes.includes(r.finish)) ? r.finish : draft.finish ?? blankItem({ game }).finish;
-    return {
-      ...blankItem({ game, status }),
-      ...draft,
-      name: draft.name ?? r.name,
-      setCode: draft.setCode ?? (r.set ?? '').toLowerCase(),
-      collectorNumber: draft.collectorNumber ?? r.number ?? '',
-      finish: game === 'pokemon' && !r.finish ? draft.finish ?? 'normal' : finish,
-      condition: r.condition ?? 'NM',
-      language: r.language ?? draft.language ?? 'en',
-      quantity: r.qty,
-      paid: status === 'owned' ? r.paid ?? null : null,
-      acquiredOn: status === 'owned' ? todayIso() : '',
-      tags: r.tags ?? '',
-      placements: placeId && status === 'owned' ? [{ placeId, qty: r.qty }] : [],
-      status,
-      found: Boolean(d),
-    };
+// ---- Step 1: the list ----------------------------------------------------------------------
+function sourceStep(ctx, s) {
+  const area = h('textarea', {
+    class: 'ct-input ct-import-text', rows: 12, value: s.text, spellcheck: false,
+    placeholder: s.game === 'mtg'
+      ? 'Paste a list or a whole CSV:\n\n4 Lightning Bolt (M10) 146\n1 Sol Ring (CMM) 410 *F*\n1x Ragavan, Nimble Pilferer\n\n…or drop a file here.'
+      : 'Paste a list (Pokémon TCG Live export works):\n\n4 Pikachu ex SVI 57\n1 Charizard ex OBF 125\n\n…or drop a CSV file here.',
+    oninput: (e) => { s.text = e.target.value; s.fileName = ''; },
   });
+  const readFile = async (file) => {
+    if (!file) return;
+    s.text = await file.text();
+    s.fileName = file.name;
+    ctx.refresh();
+  };
+  const drop = h('div', {
+    class: 'ct-drop',
+    ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add('over'); },
+    ondragleave: (e) => e.currentTarget.classList.remove('over'),
+    ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('over'); readFile(e.dataTransfer.files[0]); },
+  },
+  area,
+  h('div', { class: 'ct-row' },
+    h('label', { class: 'ct-btn' }, '📄 Choose a file (.csv / .txt)', h('input', { type: 'file', accept: '.csv,.txt,.tsv,text/csv,text/plain', hidden: true, onchange: (e) => readFile(e.target.files[0]) })),
+    s.fileName ? h('span', { class: 'ct-dim' }, `Loaded ${s.fileName} (${s.text.split(/\r?\n/).filter(Boolean).length} lines)`) : null));
+
+  const shelfPlaces = places.all().sort((a, b) => a.name.localeCompare(b.name));
+  const opt = (value, label, current) => h('option', { value, selected: value === current }, label);
+
+  return h('div', { class: 'ct-cards ct-import' },
+    h('div', { class: 'ct-import-grid' },
+      h('section', { class: 'ct-card-panel' },
+        h('div', { class: 'ct-row ct-spread' },
+          h('h2', {}, 'Your list'),
+          h('div', { class: 'ct-seg', role: 'group', 'aria-label': 'Game' }, ...Object.entries(GAMES).map(([k, g]) => h('button', { type: 'button', class: s.game === k ? 'on' : '', onclick: () => { s.game = k; ctx.refresh(); } }, `${g.icon} ${g.label}`)))),
+        drop,
+        s.error ? h('p', { class: 'ct-error' }, s.error) : null),
+      h('section', { class: 'ct-card-panel' },
+        h('h2', {}, 'Options'),
+        h('label', { class: 'ct-field' }, h('span', {}, 'Add to'),
+          h('select', { class: 'ct-input', onchange: (e) => { s.status = e.target.value; ctx.refresh(); } }, opt('owned', 'My collection', s.status), opt('want', 'My wantlist', s.status))),
+        s.status === 'owned' ? h('label', { class: 'ct-field' }, h('span', {}, 'How'),
+          h('select', { class: 'ct-input', onchange: (e) => { s.mode = e.target.value; ctx.refresh(); } },
+            opt('add', 'Add to the cards I already have', s.mode),
+            opt('replace', `Replace my whole ${GAMES[s.game].label} collection`, s.mode))) : null,
+        s.mode === 'replace' && s.status === 'owned' ? h('p', { class: 'ct-warn' }, `Every ${GAMES[s.game].label} card now in your collection is removed first (wantlist and ledger stay).`) : null,
+        s.status === 'owned' ? h('label', { class: 'ct-field' }, h('span', {}, 'Put them in'),
+          h('select', { class: 'ct-input', onchange: (e) => { s.placeId = e.target.value; } }, opt('', 'Unsorted', s.placeId),
+            ...shelfPlaces.map((p) => opt(p.id, `${PLACE_KINDS[p.kind].label}: ${p.name}`, s.placeId)))) : null,
+        h('div', { class: 'ct-help' },
+          h('strong', {}, 'From Moxfield'),
+          h('p', {}, 'Collection → ⋯ More → Export → CSV, then drop the file here. Counts, tradelist counts, editions, collector numbers, foil/etched, condition, language, tags, alters, proxies and purchase prices all come across.'),
+          h('strong', {}, 'Also works'),
+          h('p', {}, 'ManaBox, Archidekt, Deckbox, TCGplayer app, Dragon Shield, Delver Lens and Collectr CSVs; Arena / MTGO / Moxfield text lists; Pokémon TCG Live exports.')),
+        h('button', {
+          class: 'ct-btn gold ct-big', disabled: Boolean(s.busy),
+          onclick: () => check(ctx, s),
+        }, s.busy || 'Check cards →'))));
 }
 
-// Fold the new cards into ones you already have (same printing, finish, condition, language).
-function commit(newItems) {
-  const existing = items.all();
-  const out = new Map();
-  for (const { found: _found, ...n } of newItems) {
-    const match = [...out.values()].find((x) => sameCopy(x, n)) ?? existing.find((x) => sameCopy(x, n));
-    if (match) {
-      const base = out.get(match.id) ?? match;
-      const placements = [...(base.placements ?? [])];
-      for (const p of n.placements) {
-        const at = placements.find((x) => x.placeId === p.placeId);
-        if (at) at.qty += p.qty; else placements.push({ ...p });
+async function check(ctx, s) {
+  s.error = '';
+  let parsed;
+  try { parsed = parse(s.text, s.game); } catch (err) { s.error = err.message; ctx.refresh(); return; }
+  if (!parsed.rows.length) { s.error = 'Nothing to import yet. Paste a list or choose a file.'; ctx.refresh(); return; }
+  s.format = parsed.format;
+  s.busy = 'Matching printings…';
+  ctx.refresh();
+  try {
+    const onProgress = (done, total) => {
+      s.busy = `Matching printings… ${done}/${total}`;
+      const btn = ctx.host.querySelector('.ct-big');
+      if (btn) btn.textContent = s.busy;
+    };
+    const drafts = s.game === 'mtg'
+      ? await lookupMtg(parsed.rows.map((r) => ({ id: r.scryfallId, set: r.set, number: r.number, name: r.name })), onProgress)
+      : await lookupPokemon(parsed.rows, onProgress);
+    s.rows = parsed.rows.map((row, i) => ({ row, draft: drafts[i], skip: false }));
+    s.step = 'check';
+  } catch (err) {
+    s.error = `Couldn't reach the card database: ${err.message}`;
+  }
+  s.busy = '';
+  ctx.refresh();
+}
+
+// ---- Step 2: check, fix, import ------------------------------------------------------------
+// The finish to use: what the file said, if that printing comes in it.
+function finishFor(r, game) {
+  const allowed = r.draft?.finishes ?? Object.keys(FINISHES[game]);
+  let f = r.row.finish;
+  if (game === 'mtg' && f && !['foil', 'etched'].includes(f)) f = 'foil';
+  if (game === 'pokemon' && f === 'foil') f = 'holofoil';
+  if (f && allowed.includes(f)) return f;
+  if (!f && game === 'mtg' && allowed.includes('nonfoil')) return 'nonfoil';
+  return f || allowed[0];
+}
+
+function checkStep(ctx, s) {
+  const live = s.rows.filter((r) => !r.skip);
+  const problems = live.filter((r) => !r.draft);
+  const copies = live.reduce((n, r) => n + r.row.qty, 0);
+  const value = live.reduce((n, r) => n + (r.draft?.prices?.tcgplayer?.[finishFor(r, s.game)] ?? 0) * r.row.qty, 0);
+  const shown = (s.onlyProblems ? s.rows.filter((r) => !r.draft && !r.skip) : s.rows).slice(0, SHOW);
+
+  const table = h('div', { class: 'ct-table-wrap' }, h('table', { class: 'ct-table ct-import-table' },
+    h('thead', {}, h('tr', {}, ...['', 'Line', 'Qty', 'In the file', 'Matched printing', 'Finish', 'Cond.', 'Lang', 'Price', ''].map((t) => h('th', {}, t)))),
+    h('tbody', {}, ...shown.map((r) => {
+      const d = r.draft;
+      const fin = finishFor(r, s.game);
+      return h('tr', { class: `${d ? '' : 'bad'}${r.skip ? ' skipped' : ''}` },
+        h('td', {}, d ? h('img', { class: 'ct-thumb', src: d.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('span', { class: 'ct-bad-dot', title: 'Not matched' }, '!')),
+        h('td', { class: 'ct-dim' }, String(r.row.line)),
+        h('td', { class: 'ct-num' }, String(r.row.qty), r.row.tradeQty ? h('small', { class: 'ct-dim' }, ` (${r.row.tradeQty} trade)`) : null),
+        h('td', {}, r.row.name, h('small', { class: 'ct-dim' }, [r.row.set && ` ${r.row.set.toUpperCase()}`, r.row.number && ` #${r.row.number}`, r.row.setName && !r.row.set ? ` ${r.row.setName}` : ''].filter(Boolean).join(''))),
+        h('td', {}, d ? [h('b', {}, d.name), h('small', { class: 'ct-dim' }, ` · ${d.setName} #${d.collectorNumber} (${d.releaseYear})${d.variant ? ` · ${d.variant}` : ''}`)] : h('span', { class: 'ct-error' }, 'Not found')),
+        h('td', {}, FINISHES[s.game][fin] ?? fin),
+        h('td', {}, r.row.condition),
+        h('td', {}, r.row.language),
+        h('td', { class: 'ct-num' }, d ? money(d.prices?.tcgplayer?.[fin]) : ''),
+        h('td', { class: 'ct-nowrap' },
+          h('button', { class: 'ct-link', onclick: () => fixRow(ctx, s, r) }, d ? 'Change' : 'Fix'),
+          ' ',
+          h('button', { class: 'ct-link', title: r.skip ? 'Include this line' : 'Leave this line out', onclick: () => { r.skip = !r.skip; ctx.refresh(); } }, r.skip ? 'Undo' : '✕')));
+    }))));
+
+  return h('div', { class: 'ct-cards ct-import' },
+    h('div', { class: 'ct-stats' },
+      h('div', { class: 'ct-stat' }, h('span', {}, 'Lines'), h('strong', {}, String(live.length))),
+      h('div', { class: 'ct-stat' }, h('span', {}, 'Cards'), h('strong', {}, copies.toLocaleString())),
+      h('div', { class: `ct-stat ${problems.length ? 'down' : 'up'}` }, h('span', {}, 'Not matched'), h('strong', {}, String(problems.length))),
+      h('div', { class: 'ct-stat' }, h('span', {}, 'Market value'), h('strong', {}, money(value)))),
+    h('div', { class: 'ct-toolbar' },
+      h('button', { class: 'ct-btn ghost', onclick: () => { s.step = 'source'; ctx.refresh(); } }, '← Edit the list'),
+      problems.length ? h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: s.onlyProblems, onchange: (e) => { s.onlyProblems = e.target.checked; ctx.refresh(); } }), ` Only show the ${problems.length} not matched`) : null,
+      problems.length ? h('button', { class: 'ct-btn ghost', onclick: () => { problems.forEach((r) => { r.skip = true; }); ctx.refresh(); } }, 'Leave out the unmatched') : null,
+      h('span', { class: 'ct-spacer' }),
+      h('button', {
+        class: 'ct-btn gold ct-big',
+        disabled: !live.length,
+        onclick: () => {
+          const msg = s.mode === 'replace' && s.status === 'owned'
+            ? `Replace your ${GAMES[s.game].label} collection with these ${copies} cards?`
+            : null;
+          if (msg && !confirm(msg)) return;
+          const n = commit(s, live);
+          ctx.importState = null;
+          ctx.refreshNote = `Imported ${copies.toLocaleString()} card${copies === 1 ? '' : 's'} (${n} entries).${problems.length ? ` ${problems.length} unmatched line${problems.length === 1 ? ' was' : 's were'} added as typed; fix them from the card.` : ''}`;
+          ctx.go('collection', { tab: s.status === 'want' ? 'want' : 'owned', placeId: '' });
+        },
+      }, `Import ${copies.toLocaleString()} card${copies === 1 ? '' : 's'}`)),
+    table,
+    s.rows.length > shown.length && !s.onlyProblems ? h('p', { class: 'ct-dim' }, `Showing the first ${SHOW} of ${s.rows.length} lines; all of them will be imported.`) : null);
+}
+
+// Pick the right printing for one line.
+function fixRow(ctx, s, r) {
+  const results = h('div', { class: 'ct-printing-grid' });
+  const box = h('input', { class: 'ct-input', type: 'search', value: r.row.name });
+  const go = async () => {
+    fill(results, h('p', { class: 'ct-dim' }, 'Looking…'));
+    try {
+      const found = await searchPrintings(s.game, box.value.trim());
+      fill(results, found.length ? found.map((d) => h('button', { type: 'button', class: 'ct-printing', onclick: () => { r.draft = d; r.skip = false; close(); ctx.refresh(); } },
+        h('img', { src: d.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }),
+        h('span', { class: 'ct-printing-set' }, d.setName),
+        h('span', { class: 'ct-dim' }, `${d.setCode.toUpperCase()} #${d.collectorNumber} · ${d.releaseYear}`),
+        d.variant ? h('span', { class: 'ct-printing-variant' }, d.variant) : null)) : h('p', { class: 'ct-dim' }, 'No printings found. Try another spelling.'));
+    } catch (err) { fill(results, h('p', { class: 'ct-error' }, err.message)); }
+  };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  const { close } = panel(ctx, `Line ${r.row.line}: ${r.row.name}`, h('div', { class: 'ct-finder' }, h('div', { class: 'ct-row' }, box, h('button', { type: 'button', class: 'ct-btn', onclick: go }, 'Search')), results), null, { wide: true });
+  go();
+}
+
+const keyOf = entryKey;
+
+function commit(s, rows) {
+  const status = s.status;
+  if (status === 'owned' && s.mode === 'replace') owned().filter((i) => i.game === s.game).forEach((i) => items.remove(i.id));
+  const merged = new Map(items.all().filter((i) => i.status === status).map((i) => [keyOf(i), { ...i, placements: [...(i.placements ?? [])] }]));
+  const touched = new Set();
+  for (const r of rows) {
+    const { finishes: _f, ...draft } = r.draft ?? {};
+    const row = r.row;
+    const next = {
+      ...blankItem({ game: s.game, status }),
+      ...draft,
+      name: draft.name ?? row.name,
+      setCode: draft.setCode ?? row.set ?? '',
+      setName: draft.setName ?? row.setName ?? '',
+      collectorNumber: draft.collectorNumber ?? row.number ?? '',
+      finish: finishFor(r, s.game),
+      condition: CONDITIONS[row.condition] ? row.condition : 'NM',
+      language: LANGUAGES[row.language] ? row.language : 'en',
+      alter: row.alter, proxy: row.proxy,
+      grader: row.grader ?? '', grade: row.grade ?? '',
+    };
+    const key = keyOf(next);
+    const existing = merged.get(key);
+    if (existing) {
+      existing.quantity += row.qty;
+      existing.tradeQty = Math.min(existing.quantity, (existing.tradeQty ?? 0) + row.tradeQty);
+      existing.paid ??= row.paid;
+      if (row.tags) existing.tags = [...new Set([...(existing.tags ? existing.tags.split(/\s*,\s*/) : []), ...row.tags.split(/\s*,\s*/)])].filter(Boolean).join(', ');
+      if (s.placeId && status === 'owned') {
+        const at = existing.placements.find((p) => p.placeId === s.placeId);
+        if (at) at.qty += row.qty; else existing.placements.push({ placeId: s.placeId, qty: row.qty });
       }
-      out.set(match.id, { ...base, quantity: base.quantity + n.quantity, placements, paid: base.paid ?? n.paid });
+      touched.add(key);
     } else {
-      const id = `imp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-      out.set(id, { ...n, id });
+      merged.set(key, {
+        ...next,
+        id: `imp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+        quantity: row.qty,
+        tradeQty: Math.min(row.qty, row.tradeQty),
+        paid: status === 'owned' ? row.paid : null,
+        acquiredOn: status === 'owned' ? todayIso() : '',
+        tags: row.tags,
+        placements: s.placeId && status === 'owned' ? [{ placeId: s.placeId, qty: row.qty }] : [],
+      });
+      touched.add(key);
     }
   }
-  saveItems([...out.values()]);
-  return out.size;
-}
-
-// ---- The import panel -------------------------------------------------------------------
-export function openImport(ctx, { placeId = '', status = 'owned' } = {}) {
-  const v = { status, placeId, game: 'mtg', text: '', file: null };
-  const shelfPlaces = places.all().sort((a, b) => a.name.localeCompare(b.name));
-  const out = h('div', { class: 'ct-import-out wide' });
-  const fileInput = h('input', { type: 'file', accept: '.csv,.txt,text/csv,text/plain', class: 'ct-input', onchange: async (e) => { v.file = e.target.files[0] ?? null; } });
-
-  const body = h('div', { class: 'ct-form' },
-    h('p', { class: 'ct-dim small wide' }, 'Moxfield: open your Collection → Export → CSV, then choose that file here. Or paste a list (from Moxfield, Arena or Pokémon TCG Live), one card per line.'),
-    field('Moxfield collection (.csv)', fileInput, 'wide'),
-    h('div', { class: 'ct-field wide' }, h('span', {}, 'Or paste a list'),
-      h('div', { class: 'ct-row' }, h('div', { class: 'ct-seg' }, ...Object.entries(GAMES).map(([k, g]) => h('button', {
-        type: 'button', class: v.game === k ? 'on' : '',
-        onclick: (e) => { v.game = k; e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); },
-      }, `${g.icon} ${g.label}`)))),
-      h('textarea', { class: 'ct-input', rows: 6, placeholder: '4 Lightning Bolt (M10) 133\n1 Sol Ring (CMM) 410 *F*\n\n— or for Pokémon —\n3 Pikachu ex SVI 57', oninput: (e) => { v.text = e.target.value; } })),
-    field('Add to', h('select', { class: 'ct-input', onchange: (e) => { v.status = e.target.value; } },
-      h('option', { value: 'owned', selected: v.status === 'owned' }, 'My collection'),
-      h('option', { value: 'want', selected: v.status === 'want' }, 'My wantlist'))),
-    field('Put them in', h('select', { class: 'ct-input', onchange: (e) => { v.placeId = e.target.value; } },
-      h('option', { value: '' }, 'Unsorted'),
-      ...shelfPlaces.map((p) => h('option', { value: p.id, selected: v.placeId === p.id }, `${PLACE_KINDS[p.kind].label}: ${p.name}`)))),
-    out);
-
-  let ready = null; // matched items waiting for "Add them"
-  const { overlay } = panel(ctx, 'Import cards', body, {
-    label: 'Match printings',
-    async submit(close) {
-      const submitBtn = overlay.querySelector('button[type=submit]');
-      if (ready) {
-        const n = commit(ready.filter((x) => x.found || keepUnmatched.checked));
-        close();
-        alert(`Added ${n} card${n === 1 ? '' : 's'}.`);
-        return;
-      }
-      let rows; let game = v.game;
-      try {
-        if (v.file) { rows = fromMoxfieldCsv(await v.file.text()); game = 'mtg'; } else rows = fromText(v.text, v.game);
-      } catch (err) { out.replaceChildren(h('p', { class: 'ct-error' }, err.message)); return; }
-      if (!rows.length) { out.replaceChildren(h('p', { class: 'ct-error' }, 'Nothing to import. Choose a file or paste some cards.')); return; }
-
-      submitBtn.disabled = true;
-      const progress = h('p', { class: 'ct-dim' }, 'Matching printings…');
-      out.replaceChildren(progress);
-      try {
-        const onProgress = (done, total) => { progress.textContent = `Matching printings… ${done}/${total}`; };
-        const drafts = game === 'mtg' ? await lookupMtg(rows, onProgress) : await lookupPokemon(rows, onProgress);
-        ready = toItems(rows, drafts, { status: v.status, placeId: v.status === 'owned' ? v.placeId : '', game });
-      } catch (err) {
-        out.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach the card database: ${err.message}`));
-        submitBtn.disabled = false;
-        return;
-      }
-      const missing = ready.filter((x) => !x.found);
-      const copies = ready.reduce((n, x) => n + x.quantity, 0);
-      const value = ready.reduce((n, x) => n + (x.prices?.tcgplayer?.[x.finish] ?? 0) * x.quantity, 0);
-      fill(out,
-        h('p', {}, h('b', {}, `${ready.length - missing.length} of ${ready.length}`), ` lines matched (${copies} cards, about ${money(value)}).`),
-        missing.length ? h('details', { class: 'ct-missing' }, h('summary', {}, `${missing.length} not matched`), h('ul', {}, ...missing.map((x) => h('li', {}, `${x.quantity}× ${describe(x)}`)))) : null,
-        missing.length ? h('label', { class: 'ct-check' }, keepUnmatched, ' Add the unmatched ones too (you can fix them later)') : null,
-        h('ul', { class: 'ct-import-preview' }, ...ready.filter((x) => x.found).slice(0, 12).map((x) => h('li', {}, `${x.quantity}× ${describe(x)}`, h('small', { class: 'ct-dim' }, ` ${CONDITIONS[x.condition] ? x.condition : ''} ${money(x.prices?.tcgplayer?.[x.finish])}`)))),
-        ready.length > 12 ? h('p', { class: 'ct-dim small' }, `…and ${ready.length - 12} more`) : null);
-      submitBtn.textContent = `Add ${copies} card${copies === 1 ? '' : 's'}`;
-      submitBtn.disabled = false;
-    },
-  }, { wide: true });
-  const keepUnmatched = h('input', { type: 'checkbox' });
+  const out = [...touched].map((k) => merged.get(k));
+  saveItems(out);
+  return out.length;
 }

@@ -20,6 +20,7 @@ const KINDS = {
   num: [num, num],
   money: [(v) => num(v) ?? 0, (v) => num(v) ?? 0],
   int: [(v) => Math.max(0, Math.round(num(v) ?? 0)), (v) => num(v) ?? 0],
+  bool: [(v) => Boolean(v), (v) => Boolean(v)],
 };
 
 const TIMESTAMPS = { created: ['created_at', 'ts'], updated: ['updated_at', 'ts'] };
@@ -62,6 +63,13 @@ export const items = define('card_items', 'cards:items', {
   grade: ['grade', 'text'],
   cert: ['cert', 'text'],
   quantity: ['quantity', 'int'],
+  tradeQty: ['trade_qty', 'int'], // copies on your tradelist (Moxfield "Tradelist Count")
+  alter: ['is_alter', 'bool'],
+  proxy: ['is_proxy', 'bool'],
+  typeLine: ['type_line', 'text'],
+  colors: ['colors', 'text'],
+  manaCost: ['mana_cost', 'text'],
+  cmc: ['cmc', 'num'],
   placements: ['placements', 'list'], // [{ placeId, qty }]
   paid: ['paid', 'num'],
   acquiredOn: ['acquired_on', 'date'],
@@ -126,6 +134,7 @@ export const gradeLabel = (item) => (item.grader ? `${item.grader} ${item.grade}
 // What one copy is worth right now, and where that number came from.
 export function valueOf(item) {
   if (item.valueOverride != null) return { value: item.valueOverride, source: 'Your value' };
+  if (item.proxy) return { value: 0, source: 'Proxy' };
   const p = item.prices ?? {};
   if (isGraded(item) && p.ebay?.median != null) return { value: p.ebay.median, source: 'eBay listings' };
   const tcg = p.tcgplayer?.[item.finish];
@@ -199,7 +208,7 @@ const stamp = (o) => ({ ...o, updated: Date.now(), created: o.created ?? Date.no
 export const blankItem = (extra = {}) => ({
   status: 'owned', game: 'mtg', name: '', setCode: '', setName: '', releaseYear: '', collectorNumber: '', rarity: '',
   finish: 'nonfoil', variant: '', language: 'en', serial: '', condition: 'NM', grader: '', grade: '', cert: '',
-  quantity: 1, placements: [], paid: null, acquiredOn: '', targetPrice: null, valueOverride: null, prices: {},
+  quantity: 1, tradeQty: 0, alter: false, proxy: false, typeLine: '', colors: '', manaCost: '', cmc: null, placements: [], paid: null, acquiredOn: '', targetPrice: null, valueOverride: null, prices: {},
   pricesAt: null, scryfallId: '', ptcgId: '', tcgplayerId: '', imageUrl: '', photo: '', tags: '', notes: '',
   ...extra,
 });
@@ -336,4 +345,20 @@ export function describe(item) {
   if (!item) return 'Removed card';
   return [item.name || 'Unnamed card', [item.setCode?.toUpperCase(), item.collectorNumber && `#${item.collectorNumber}`].filter(Boolean).join(' '), item.variant, gradeLabel(item)]
     .filter(Boolean).join(' · ');
+}
+
+// Two entries are "the same card" (and get merged) when printing, finish, condition,
+// language, alter/proxy and grade all match.
+export const entryKey = (x) => [x.status, x.game, x.scryfallId || x.ptcgId || x.name.toLowerCase(), x.finish, x.condition, x.language, Boolean(x.alter), Boolean(x.proxy), x.grader || '', x.grade || ''].join('|');
+
+// Quick add: put `qty` more copies of a card in, joining an entry you already have.
+export function addCopies(record, qty, placeId = '') {
+  const next = { ...blankItem(), ...record };
+  const existing = items.all().find((i) => entryKey(i) === entryKey(next));
+  if (existing) {
+    const placements = [...(existing.placements ?? [])];
+    if (placeId) { const at = placements.find((p) => p.placeId === placeId); if (at) at.qty += qty; else placements.push({ placeId, qty }); }
+    return saveItem({ ...existing, quantity: existing.quantity + qty, placements });
+  }
+  return saveItem({ ...next, id: undefined, quantity: qty, placements: placeId ? [{ placeId, qty }] : [] });
 }

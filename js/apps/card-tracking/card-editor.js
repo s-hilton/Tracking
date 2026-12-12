@@ -151,6 +151,11 @@ export function openCard(ctx, existing, { status = 'owned', placeId = '' } = {})
 
       h('div', { class: 'ct-form-sep wide' }),
       field(want ? 'How many you want' : 'Copies', h('input', { class: 'ct-input', type: 'number', min: want ? 1 : 0, step: 1, value: v.quantity, oninput: (e) => { v.quantity = Math.max(0, Math.round(Number(e.target.value) || 0)); drawWhere(); } })),
+      want ? null : field('On your tradelist', h('input', { class: 'ct-input', type: 'number', min: 0, step: 1, value: v.tradeQty ?? 0, oninput: (e) => { v.tradeQty = Math.max(0, Math.round(Number(e.target.value) || 0)); } })),
+      want ? null : h('div', { class: 'ct-field' }, h('span', {}, 'Flags'),
+        h('div', { class: 'ct-row' },
+          h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: Boolean(v.proxy), onchange: (e) => { v.proxy = e.target.checked; drawPreview(); } }), ' Proxy'),
+          h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: Boolean(v.alter), onchange: (e) => { v.alter = e.target.checked; } }), ' Altered'))),
       want
         ? field('Buy at or under (each)', numberInput('targetPrice'))
         : field('Paid (each)', numberInput('paid')),
@@ -206,7 +211,7 @@ export function openCard(ctx, existing, { status = 'owned', placeId = '' } = {})
       if (!want && v.quantity === 0 && !confirm('0 copies: remove this card from your collection?')) return;
       if (!want && v.quantity === 0) { removeItem(v.id); close(); return; }
       const { finishes: _finishes, ...record } = v;
-      saveItem({ ...record, name: v.name.trim(), setCode: v.setCode.trim().toLowerCase() });
+      saveItem({ ...record, name: v.name.trim(), setCode: v.setCode.trim().toLowerCase(), tradeQty: Math.min(v.tradeQty ?? 0, v.quantity) });
       if (oldPhoto && oldPhoto !== v.photo) deletePhoto(oldPhoto);
       close();
     },

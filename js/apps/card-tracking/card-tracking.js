@@ -11,14 +11,20 @@
 //   collection.js   inside the cabinet: collection / wantlist / ledger tabs, totals, filters
 //   card-editor.js  one card: exact printing, details, prices, photo, where the copies are
 //   ledger.js       buys, sells and trades with profit/loss
-//   import.js       Moxfield collection CSV or a pasted list
+//   import.js       the importer: Moxfield (and other sites') CSVs or a pasted list, check & fix, import
+//   formats.js      reading those CSV/text formats; Moxfield CSV and text export
+//   quickadd.js     the Moxfield-style "type a name, pick the printing, Enter" add box
+//   query.js        search keywords (t:creature c:ur usd>5 is:foil in:"trade binder" …)
+//   textures.js     the room's wood, wallpaper, leather, felt and cardboard (drawn as SVG)
 //   parts.js        shared panels, fields and the card picture
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
 import { load, save } from '../../storage.js';
 import { STORES, wantDeals, pricesStale, valueOf, money, items } from './data.js';
 import { room } from './room.js';
-import { cabinet } from './collection.js';
+import { cabinet, wireHoverImages } from './collection.js';
+import { importer } from './import.js';
+import { applyTextures } from './textures.js';
 import { openCard } from './card-editor.js';
 import { refreshAllPrices, refreshing } from './sources.js';
 
@@ -71,14 +77,13 @@ export default {
     const saved = load('cards:ui', {});
     const state = {
       view: saved.view === 'collection' ? 'collection' : 'room',
+      group: saved.group ?? '',
       tab: saved.tab ?? 'owned',
       placeId: saved.placeId ?? '',
       game: saved.game ?? '',
-      graded: saved.graded ?? '',
       sort: saved.sort ?? 'value',
-      layout: saved.layout ?? 'grid',
+      layout: saved.layout ?? 'list',
       query: '',
-      selecting: false,
       selected: new Set(),
       limit: null,
     };
@@ -89,7 +94,7 @@ export default {
       host: app,
       state,
       go(view, extra = {}) {
-        Object.assign(state, { limit: null, selecting: false, selected: new Set() }, extra);
+        Object.assign(state, { limit: null, selected: new Set() }, extra);
         state.view = view;
         render();
         content.scrollTop = 0;
@@ -112,9 +117,9 @@ export default {
       // Never redraw under an open panel; catch up when it closes.
       if (app.querySelector('.ct-overlay')) { pending = true; return; }
       pending = false;
-      save('cards:ui', { view: state.view, tab: state.tab, placeId: state.placeId, game: state.game, graded: state.graded, sort: state.sort, layout: state.layout });
+      save('cards:ui', { view: state.view === 'import' ? 'collection' : state.view, tab: state.tab, placeId: state.placeId, game: state.game, sort: state.sort, layout: state.layout, group: state.group });
       const scroll = content.scrollTop;
-      content.replaceChildren(state.view === 'room' ? room(ctx) : cabinet(ctx));
+      content.replaceChildren(state.view === 'room' ? room(ctx) : state.view === 'import' ? importer(ctx) : cabinet(ctx));
       content.scrollTop = scroll;
     }
 
@@ -131,6 +136,8 @@ export default {
       openCard(ctx, item);
     });
 
+    applyTextures(app);
+    wireHoverImages(app);
     app.append(content);
     root.append(app);
     render();
