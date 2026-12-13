@@ -4,7 +4,7 @@
 // you own them. Drag a card onto another pocket to swap them, or into an empty pocket;
 // click an empty pocket to add cards from there; click a card to edit it.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, binderColor } from './config.js';
+import { FINISHES, GRADING, GRADERS, binderColor, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
   duplicates, twinsOf, deckNames, priceFor, outLine, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
@@ -185,7 +185,23 @@ function pocket(ctx, binder, slot, pos) {
     type: 'button', class: 'ct-own-toggle', title: slot.owned ? 'Mark as not owned' : 'I own it now',
     'aria-label': slot.owned ? `Mark ${slot.name} as not owned` : `I own ${slot.name}`,
     onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), owned: !slot.owned }); },
-  }, slot.owned ? '✓' : '+'));
+  }, slot.owned ? '✓' : '+'),
+  foilToggle(slot));
+}
+
+// The foil button next to the owned button: steps through the finishes this printing
+// comes in (non-foil → foil → etched). Hidden when there's only one finish.
+function foilToggle(slot) {
+  const finishes = (slot.finishes?.length ? slot.finishes : ['nonfoil']).filter((f) => FINISHES[f]);
+  if (finishes.length < 2) return null;
+  const next = finishes[(finishes.indexOf(slot.finish) + 1) % finishes.length];
+  const shiny = isShiny(slot.finish);
+  return h('button', {
+    type: 'button', class: `ct-foil-toggle${shiny ? ' on' : ''}`,
+    title: `${FINISHES[slot.finish] ?? slot.finish}: click for ${FINISHES[next].toLowerCase()}`,
+    'aria-label': `${slot.name} is ${FINISHES[slot.finish] ?? slot.finish}; make it ${FINISHES[next].toLowerCase()}`,
+    onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), finish: next }); },
+  }, slot.finish === 'etched' ? 'E' : '✦');
 }
 
 // ---- One card ---------------------------------------------------------------------
