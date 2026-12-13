@@ -12,7 +12,7 @@
 //   views/      one file per tab (charts.js: the small chart kit)
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
-import { load, save } from '../../storage.js';
+import { loadSetting as load, saveSetting as save } from '../../synced.js';
 import { STALE_DAYS, PRODUCTS } from './config.js';
 import { STORES, staleCompanies, openTasks, todayIso, daysUntil, companyName, migrateLegacyLocalData } from './data.js';
 import { completeTask } from './editors.js';

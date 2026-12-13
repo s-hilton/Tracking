@@ -6,7 +6,7 @@
 // Apps should fire `window.dispatchEvent(new Event('badges-changed'))` when their
 // data changes so the note (and icon badges) refresh.
 import { h, iconContent } from './ui.js';
-import { load, save } from './storage.js';
+import { loadSetting as load, saveSetting as save } from './synced.js';
 import { needsSignIn } from './cloud.js';
 
 const MAX_PER_APP = 5;

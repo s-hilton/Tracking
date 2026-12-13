@@ -18,6 +18,7 @@ const SHELL = [
   'js/pwa.js',
   'js/config.js',
   'js/cloud.js',
+  'js/synced.js',
   'js/settings-sections.js',
   'js/account.js',
   'js/todos.js',

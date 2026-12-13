@@ -12,7 +12,7 @@
 //   textures.js   the room's wood, wallpaper, leather, and felt (drawn as SVG)
 //   parts.js      panels, fields, and the card picture
 import { h, loadStyles } from '../../ui.js';
-import { load, save } from '../../storage.js';
+import { loadSetting as load, saveSetting as save } from '../../synced.js';
 import { STORES, deals, pricesStale, pendingDeals } from './data.js';
 import { onIntent } from '../../intents.js';
 import { ledgerView, editDeal, markDone, KINDS } from './deals.js';

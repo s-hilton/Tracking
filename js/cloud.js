@@ -35,7 +35,11 @@ export function getClient() {
 }
 
 // Saving on this device failed (browser storage full): say so instead of failing silently.
-window.addEventListener('storage-full', () => setStatus('error', 'This device is out of storage space, so some changes may not be kept here. They still upload while you\'re signed in.'));
+let deviceFull = null;
+window.addEventListener('storage-full', () => {
+  deviceFull = 'This device is out of storage space, so some changes may not be kept here. They still upload while you\'re signed in.';
+  if (user) report(); else setStatus('error', deviceFull);
+});
 
 // Resolves once we know whether someone is signed in (immediately if Supabase isn't configured).
 let markAuthReady;
@@ -128,6 +132,21 @@ export async function signOut() {
 //     uploads them when it signs in here again
 //   - several open tabs keep each other up to date instead of overwriting each other
 const PAGE_ROWS = 1000;
+
+// Every collection, so the sync dot can say how things stand across the whole dashboard.
+const collections = new Set();
+// One status for the dashboard: a problem anywhere wins, then anything still uploading.
+function report() {
+  if (!user) return;
+  const list = [...collections];
+  const problems = [deviceFull, ...list.map((c) => c.problem())].filter(Boolean);
+  const waiting = list.reduce((n, c) => n + c.waiting(), 0);
+  if (problems.length) setStatus('error', problems[0]);
+  else if (waiting || list.some((c) => c.syncing())) setStatus('syncing', waiting ? `${waiting} change${waiting === 1 ? '' : 's'} waiting to upload` : '');
+  else setStatus('synced');
+}
+// How many changes on this device haven't reached the cloud yet.
+export const waitingChanges = () => [...collections].reduce((n, c) => n + c.waiting(), 0);
 const UPLOAD_BATCH = 500;
 const DELETE_BATCH = 100;
 
@@ -144,6 +163,9 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
   let writeTimer = null;
   let syncing = null;
   const listeners = new Set();
+  let problem = null; // why the last sync didn't finish, if it didn't
+  const me = { table, waiting: () => (user ? Object.keys(outbox).length : 0), problem: () => (user ? problem : null), syncing: () => Boolean(syncing) };
+  collections.add(me);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`webtop:${key}`) : null;
 
   // Big collections: read the device copy from IndexedDB (moving it out of localStorage
@@ -201,31 +223,64 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
   function queue(ids, op) {
     [].concat(ids).forEach((id) => { outbox[id] = { op, v: ++version }; });
     saveOutbox();
+    report();
     clearTimeout(flushTimer);
     flushTimer = setTimeout(() => sync(false), 800);
   }
 
+  // Upload one batch. If the server turns it down because of what's in it (rather than
+  // a dropped connection), split it to find the records it won't take, upload the rest,
+  // and return the ones that failed. They stay queued and get tried again later.
+  async function send(client, rows, budget) {
+    const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
+    if (!error) return [];
+    // No code = network trouble; out of budget = every row fails the same way (e.g. a
+    // column the table doesn't have yet). Either way, try the whole thing again later.
+    if (!error.code || budget.left <= 0) throw error;
+    if (rows.length === 1) return [{ id: rows[0].id, error }];
+    budget.left -= 2;
+    const mid = rows.length >> 1;
+    return [...await send(client, rows.slice(0, mid), budget), ...await send(client, rows.slice(mid), budget)];
+  }
+
   async function flush(client) {
     const entries = Object.entries(outbox);
-    if (!entries.length) return;
+    if (!entries.length) return [];
     const byId = new Map(items.map((item) => [item.id, item]));
     // Only records this tab actually has can be uploaded; others stay queued (another
     // tab, or a reload, will upload them).
     const ups = entries.filter(([id, e]) => e.op === 'upsert' && byId.has(id));
     const dels = entries.filter(([, e]) => e.op === 'delete');
-    for (let i = 0; i < ups.length; i += UPLOAD_BATCH) {
-      const rows = ups.slice(i, i + UPLOAD_BATCH).map(([id]) => ({ ...toRow(byId.get(id)), user_id: user.id }));
-      const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
-      if (error) throw error;
+    const failed = [];
+    const budget = { left: 40 };
+    const done = [];
+    const clear = () => {
+      // Only clear entries that were sent and weren't changed again while we were uploading.
+      const cleared = new Set();
+      for (const [id, entry] of done) if (outbox[id]?.v === entry.v) { delete outbox[id]; cleared.add(id); }
+      saveOutbox(cleared);
+      done.length = 0;
+    };
+    try {
+      for (let i = 0; i < ups.length; i += UPLOAD_BATCH) {
+        const batch = ups.slice(i, i + UPLOAD_BATCH);
+        const bad = await send(client, batch.map(([id]) => ({ ...toRow(byId.get(id)), user_id: user.id })), budget);
+        const badIds = new Set(bad.map((b) => b.id));
+        failed.push(...bad);
+        done.push(...batch.filter(([id]) => !badIds.has(id)));
+        clear(); // progress is kept even if a later batch fails
+      }
+      for (let i = 0; i < dels.length; i += DELETE_BATCH) {
+        const batch = dels.slice(i, i + DELETE_BATCH);
+        const { error } = await client.from(table).delete().eq('user_id', user.id).in('id', batch.map(([id]) => id));
+        if (error) throw error;
+        done.push(...batch);
+        clear();
+      }
+    } finally {
+      clear();
     }
-    for (let i = 0; i < dels.length; i += DELETE_BATCH) {
-      const { error } = await client.from(table).delete().eq('user_id', user.id).in('id', dels.slice(i, i + DELETE_BATCH).map(([id]) => id));
-      if (error) throw error;
-    }
-    // Only clear entries that were sent and weren't changed again while we were uploading.
-    const cleared = new Set();
-    for (const [id, entry] of [...ups, ...dels]) if (outbox[id]?.v === entry.v) { delete outbox[id]; cleared.add(id); }
-    saveOutbox(cleared);
+    return failed;
   }
 
   // Download every row, a page at a time: the server hands back at most ~1000 rows per
@@ -283,7 +338,7 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
       const client = await getClient();
       if (!client) return;
       try {
-        setStatus('syncing');
+        report();
         await restoreStash();
         // First sign-in on this device: upload what was created before signing in.
         // Untouched starter data is never uploaded: the cloud copy is the source of
@@ -291,19 +346,29 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
         const marker = `${key}:synced:${user.id}`;
         const firstSync = !load(marker, false);
         if (firstSync && !fromFallback) queueAll();
-        await flush(client);
+        const failed = await flush(client);
         if (full || firstSync) merge(await fetchRemote(client));
         save(marker, true);
         clearTimeout(retryTimer);
-        setStatus('synced');
+        problem = null;
+        if (failed.length) {
+          // Kept on this device and tried again in a few minutes.
+          console.warn(`Some ${table} records couldn't upload`, failed);
+          problem = `${failed.length} change${failed.length === 1 ? '' : 's'} couldn't upload (${failed[0].error.message}). ${failed.length === 1 ? 'It is' : 'They are'} kept on this device and will be tried again.`;
+          retryTimer = setTimeout(() => sync(false), 5 * 60000);
+        }
+        report();
       } catch (err) {
         console.warn(`Sync failed for ${table}`, err);
-        setStatus('error', err.message || 'Sync failed');
+        problem = navigator.onLine === false
+          ? 'Offline: changes are kept on this device and upload when you\'re back online'
+          : `${err.message || 'Sync failed'}. Changes are kept on this device; trying again shortly`;
+        report();
         // Try again shortly (e.g. a table that's still being created, or a flaky connection).
         clearTimeout(retryTimer);
         retryTimer = setTimeout(() => sync(), 30000);
       }
-    })().finally(() => { syncing = null; });
+    })().finally(() => { syncing = null; report(); });
     return syncing;
   }
 

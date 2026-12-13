@@ -8,7 +8,7 @@
 //   import.js  Import customers from a spreadsheet (.xlsx / .csv), read in the browser
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
-import { load, save } from '../../storage.js';
+import { loadSetting as load, saveSetting as save } from '../../synced.js';
 import { STORES, dueFollowUps, staleLeads, completeFollowUp, displayName, daysSince } from './data.js';
 import { customerList, pipeline, customerPage, downloadCsv } from './views.js';
 import { pickAndImport } from './import.js';

@@ -65,6 +65,7 @@ js/wm.js                      window manager (open/focus/drag/resize/min/max/clo
 js/config.js                  Supabase URL + publishable key (empty = local-only)
 js/account.js                 top bar sign-in / sign-out and the sign-in dialog
 js/cloud.js                   Supabase sign-in + offline-first synced collections
+js/synced.js                  settings that sync between devices (loadSetting / saveSetting)
 js/settings-sections.js       lets apps add their own section to Settings
 js/prefs.js, storage.js, ui.js, pwa.js   small shared helpers
 
@@ -186,7 +187,9 @@ export default {
 };
 ```
 
-   Saving is automatic. If the app could hold thousands of records (like Card Tracking's cards), add `big: true`: the device copy then lives in IndexedDB instead of localStorage, which only holds about 5 MB for the whole dashboard. Every collection downloads all of its rows, page by page (Supabase sends at most 1,000 at a time), uploads in batches, keeps changes that haven't uploaded yet, even across a sign-out, and shares changes between open tabs.
+   Saving is automatic. If the app could hold thousands of records (like Card Tracking's cards), add `big: true`: the device copy then lives in IndexedDB instead of localStorage, which only holds about 5 MB for the whole dashboard. Every collection downloads all of its rows, page by page (Supabase sends at most 1,000 at a time), uploads in batches, keeps changes that haven't uploaded yet, even across a sign-out, and shares changes between open tabs. If the server turns down a record, the rest still upload and that one stays queued, and the sync dot in the top bar says what's waiting or wrong.
+
+   Everything you'd want on another device syncs: records through `createCollection`, and settings (saved tabs, filters, views, and spreadsheet columns) through `loadSetting(key, fallback)` / `saveSetting(key, value)` from `js/synced.js`. Use `load`/`save` from `storage.js` only for things that belong to one device, like window positions or a cache that can be downloaded again.
 
 2. Import it and add it to `APPS` in `js/apps/index.js`.
 3. If it stores data, add `supabase/migrations/<timestamp>_habits.sql` (copy `…_tasks.sql` and change the columns), then merge to `main` and GitHub creates the table.
