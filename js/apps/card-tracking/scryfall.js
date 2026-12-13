@@ -1,7 +1,7 @@
 // Scryfall: card names, every printing of a card, Scryfall searches, and
 // TCGplayer market prices (Scryfall's usd / usd_foil / usd_etched are TCGplayer's).
 // Free, no key, called straight from the browser.
-import { slots, saveSlots, marketFor } from './data.js';
+import { slots, saveSlots, priceFor } from './data.js';
 
 const API = 'https://api.scryfall.com';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -148,7 +148,7 @@ export async function refreshPrices(onProgress = () => {}) {
         ...s,
         prices,
         pricesAt: Date.now(),
-        marketPrice: s.marketManual ? s.marketPrice : marketFor(s, s.finish, prices),
+        marketPrice: s.marketManual ? s.marketPrice : priceFor(prices, s.finish),
         imageUrl: s.imageUrl || draft(card).imageUrl,
         tcgplayerUrl: card.purchase_uris?.tcgplayer ?? s.tcgplayerUrl,
       });
