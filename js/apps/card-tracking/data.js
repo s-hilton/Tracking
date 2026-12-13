@@ -1,9 +1,12 @@
-// Data for Card Tracking: binders and the cards in them, synced to Supabase.
+// Data for The Manavault: binders and the cards in them, synced to Supabase.
 //
 //   binders  the binders on the shelves, in your order (position)
-//            and their layout: rows × cols pockets a page, how many pages
-//   slots    one pocket each (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
-//            what you paid, market price, grading, signed, the deck it's in, on display
+//            and their layout: rows × cols pockets a page, how many pages.
+//            Plus the graded case (kind 'case'): graded cards that aren't in a binder.
+//   slots    a card in a pocket (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
+//            what you paid, condition, market price, grading, signed, the deck it's in, on display.
+//            Copies of a card that differ (price, condition, finish, grading …) are records of
+//            their own, stacked in the same pocket.
 //   deals    the ledger: sales, trades, and buys, with the cards that went out and came in
 import { createCollection } from '../../cloud.js';
 import { uid } from '../../storage.js';
@@ -43,6 +46,7 @@ export const binders = define('card_binders', 'cards:binders', {
   firstRight: ['first_right', 'bool'],
   color: ['color', 'text'],
   notes: ['notes', 'text'],
+  kind: ['kind', 'text'],
 });
 
 export const slots = define('card_slots', 'cards:slots', {
@@ -76,6 +80,7 @@ export const slots = define('card_slots', 'cards:slots', {
   grader: ['grader', 'text'],
   grade: ['grade', 'text'],
   signed: ['signed', 'bool'],
+  condition: ['condition', 'text'],
   deck: ['deck', 'text'],
   onDisplay: ['on_display', 'bool'],
   notes: ['notes', 'text'],
@@ -109,7 +114,18 @@ export const money = (n, { round = false } = {}) => (n == null || Number.isNaN(n
 export const signedMoney = (n) => (n == null ? '—' : n > 0 ? `+${money(n)}` : money(n));
 
 // ---- Binders ---------------------------------------------------------------------
-export const allBinders = () => binders.all().sort((a, b) => a.position - b.position || (a.created ?? 0) - (b.created ?? 0));
+// Every place a card can be: the binders in shelf order, then the graded case (if made).
+export const allBinders = () => binders.all().sort((a, b) => (a.kind === 'case') - (b.kind === 'case') || a.position - b.position || (a.created ?? 0) - (b.created ?? 0));
+// Just the binders on the shelves.
+export const shelfBinders = () => allBinders().filter((b) => b.kind !== 'case');
+
+// The graded case: graded cards you keep out of a binder. Made the first time it's needed,
+// with a fixed id so two devices can't each make one.
+export const CASE_ID = 'graded-case';
+export const isCase = (binder) => binder?.kind === 'case';
+export function gradedCase() {
+  return binders.get(CASE_ID) ?? saveBinder({ id: CASE_ID, kind: 'case', name: 'Graded case', rows: 1, cols: 1, pages: 1, position: 9999 });
+}
 
 export function saveBinder(record) {
   const existing = record.id ? binders.get(record.id) : null;
@@ -121,7 +137,7 @@ export function saveBinder(record) {
 
 // Put a binder at a new place in the order (0 = first) and renumber the rest.
 export function moveBinder(id, toIndex) {
-  const list = allBinders();
+  const list = shelfBinders();
   const from = list.findIndex((b) => b.id === id);
   if (from < 0) return;
   const [moved] = list.splice(from, 1);
@@ -145,7 +161,7 @@ export function gridOf(binder) {
 export const pageOf = (binder, position) => Math.floor(position / gridOf(binder).per) + 1;
 export const pocketOnPage = (binder, position) => (position % gridOf(binder).per) + 1;
 export const positionOf = (binder, page, pocket) => (Math.max(1, page) - 1) * gridOf(binder).per + Math.max(1, Math.min(pocket, gridOf(binder).per)) - 1;
-export const placeLabel = (binder, position) => `Page ${pageOf(binder, position)}, pocket ${pocketOnPage(binder, position)}`;
+export const placeLabel = (binder, position) => (isCase(binder) ? 'In the case' : `Page ${pageOf(binder, position)}, pocket ${pocketOnPage(binder, position)}`);
 
 // ---- Cards in binders ------------------------------------------------------------
 export const slotsIn = (binderId) => slots.all().filter((s) => s.binderId === binderId).sort((a, b) => a.position - b.position || (a.created ?? 0) - (b.created ?? 0));
@@ -153,14 +169,24 @@ export const allSlots = () => {
   const order = new Map(allBinders().map((b, i) => [b.id, i]));
   return slots.all().filter((s) => order.has(s.binderId)).sort((a, b) => order.get(a.binderId) - order.get(b.binderId) || a.position - b.position);
 };
-// Which card is in which pocket.
-export const pocketMap = (binderId) => new Map(slotsIn(binderId).map((s) => [s.position, s]));
+// Which card is in which pocket: the front one, when copies are stacked there.
+export const pocketMap = (binderId) => {
+  const map = new Map();
+  for (const s of slotsIn(binderId)) if (!map.has(s.position)) map.set(s.position, s);
+  return map;
+};
+// Is this the same card (any printing or finish)? Copies of it can share a pocket.
+const sameName = (a, b) => (a.oracleId && b.oracleId ? a.oracleId === b.oracleId : a.name.toLowerCase() === b.name.toLowerCase());
+// The copies of this card in its pocket, front first (it included).
+export const stackOf = (slot) => slotsIn(slot.binderId).filter((s) => s.position === slot.position && sameName(s, slot));
+// Everything in a pocket.
+const allAt = (binderId, position) => slotsIn(binderId).filter((s) => s.position === position);
 export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s) => s.position));
 
 export const blankSlot = (extra = {}) => ({
   binderId: '', position: 0, scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
-  owned: false, copies: 1, purchasePrice: null, shippingEach: null, marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
+  owned: false, copies: 1, purchasePrice: null, shippingEach: null, condition: '', marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
   grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
   ...extra,
 });
@@ -209,21 +235,25 @@ export function saveSlot(record) {
 export const saveSlots = (list) => slots.upsertMany(list.map((s) => stamp({ ...s })));
 export const removeSlot = (id) => slots.remove(id);
 
-// Put a card in a pocket (any binder). If another card is there, they swap places.
+// Put a card in a pocket (any binder), with the copies stacked behind it (alone: just
+// this copy). Into a pocket holding the same card, it joins that stack. Otherwise the
+// cards there swap places with it (same binder) or move along one.
 // Without a pocket it goes after the last card in that binder.
-export function placeSlot(id, binderId, position = null) {
+export function placeSlot(id, binderId, position = null, { alone = false } = {}) {
   const slot = slots.get(id);
   if (!slot) return;
   const pos = position ?? (binderId === slot.binderId ? slot.position : lastPocket(binderId) + 1);
   if (binderId === slot.binderId && pos === slot.position) return;
-  const other = pocketMap(binderId).get(pos);
-  const changes = [stamp({ ...slot, binderId, position: pos })];
-  if (other && other.id !== id) {
-    // Same binder: the two cards swap pockets. From another binder: the cards from
-    // that pocket on move along one to make room.
-    if (binderId === slot.binderId) changes.push(stamp({ ...other, position: slot.position }));
-    else shiftFrom(binderId, pos, 1);
-  }
+  const whole = stackOf(slot);
+  const stack = alone ? [slot] : whole;
+  const ids = new Set(stack.map((s) => s.id));
+  const leftBehind = whole.length > stack.length;
+  const there = allAt(binderId, pos).filter((s) => !ids.has(s.id));
+  const joins = there.length && there.every((s) => sameName(s, slot));
+  const swap = there.length && !joins && binderId === slot.binderId && !leftBehind;
+  if (there.length && !joins && !swap) shiftFrom(binderId, pos, 1);
+  const changes = stack.map((s) => stamp({ ...s, binderId, position: pos }));
+  if (swap) changes.push(...there.map((s) => stamp({ ...s, position: slot.position })));
   slots.upsertMany(changes);
 }
 export const moveToBinder = (id, binderId) => placeSlot(id, binderId);
@@ -234,21 +264,52 @@ export function closeGaps(binderId) {
   if (moved.length) slots.upsertMany(moved);
   return moved.length;
 }
-// Cards that share a pocket with another card (e.g. cards added to a binder while its
-// older cards hadn't loaded yet). Returns the extra ones: all but the first in each pocket.
+// Different cards sharing a pocket (e.g. cards added to a binder while its older cards
+// hadn't loaded yet). Copies of the same card stacked in a pocket are fine. Returns the
+// cards that aren't the pocket's front card (or copies of it).
 export function overlaps(binderId) {
-  const seen = new Set();
-  const extra = [];
-  for (const s of slotsIn(binderId)) { if (seen.has(s.position)) extra.push(s); else seen.add(s.position); }
-  return extra;
+  const front = pocketMap(binderId);
+  return slotsIn(binderId).filter((s) => !sameName(s, front.get(s.position)));
 }
-// Move those extra cards to empty pockets after the last card (they keep their order).
+// Move them to empty pockets after the last card (each card's copies stay together).
 export function fixOverlaps(binderId) {
   const extra = overlaps(binderId);
   let next = lastPocket(binderId) + 1;
-  if (extra.length) slots.upsertMany(extra.map((s) => stamp({ ...s, position: next++ })));
+  const to = new Map(); // pocket + card -> new pocket
+  const moved = extra.map((s) => {
+    const key = `${s.position}|${(s.oracleId || s.name).toLowerCase()}`;
+    if (!to.has(key)) to.set(key, next++);
+    return stamp({ ...s, position: to.get(key) });
+  });
+  if (moved.length) slots.upsertMany(moved);
   return extra.length;
 }
+
+// ---- Copies with their own details -------------------------------------------------
+// What's yours about a copy (as opposed to the printing): reset for a new copy.
+const PERSONAL = { purchasePrice: null, shippingEach: null, condition: '', grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '' };
+// Another copy of this card in the same pocket, owned, with its own (blank) details.
+export function addCopy(slot) {
+  const copy = stamp({ ...slot, ...PERSONAL, id: uid(), owned: true, copies: 1, created: Date.now() });
+  slots.upsert(copy);
+  return copy;
+}
+// "×3" → three copies of their own (same details to start), so each can differ.
+export function splitCopies(slot) {
+  const n = Math.max(1, slot.copies);
+  if (n < 2) return [slot];
+  const first = stamp({ ...slot, copies: 1 });
+  const rest = Array.from({ length: n - 1 }, (_, i) => stamp({ ...slot, id: uid(), copies: 1, created: Date.now() + i + 1 }));
+  slots.upsertMany([first, ...rest]);
+  return [first, ...rest];
+}
+
+// ---- Graded cards -------------------------------------------------------------------
+// Every graded card (or one out being graded), in a binder or in the case, plus anything
+// else in the case.
+export const gradedSlots = () => allSlots().filter((s) => s.grading === 'graded' || s.grading === 'submitted' || s.binderId === CASE_ID);
+// Grade as a number for sorting ("9.5" → 9.5, "Auth" → 0).
+export const gradeValue = (s) => (s.grading === 'graded' ? Number.parseFloat(s.grade) || 0 : -1);
 
 // Open (by > 0) or close (by < 0) empty pockets at a pocket.
 export function shiftPockets(binderId, from, by) {
@@ -282,19 +343,22 @@ export const deckNames = () => [...new Set(slots.all().map((s) => s.deck.trim())
 export function totals(list) {
   // paid includes shipping; shipping is the shipping part on its own.
   const t = { cards: list.length, owned: 0, needed: 0, copies: 0, value: 0, paid: 0, paidKnown: 0, gainBase: 0, toComplete: 0, unpriced: 0, shipping: 0 };
+  const pockets = new Map(); // a pocket counts once, however many copies are stacked in it
   for (const s of list) {
+    const key = `${s.binderId}|${s.position}`;
+    pockets.set(key, Boolean(pockets.get(key)) || s.owned);
     if (s.owned) {
-      t.owned += 1;
       t.copies += s.copies;
       t.value += (s.marketPrice ?? 0) * s.copies;
       t.shipping += (s.shippingEach ?? 0) * s.copies;
       if (s.purchasePrice != null) { t.paid += costEach(s) * s.copies; t.paidKnown += 1; t.gainBase += (s.marketPrice ?? 0) * s.copies; }
     } else {
-      t.needed += 1;
       t.toComplete += s.marketPrice ?? 0;
     }
     if (s.marketPrice == null) t.unpriced += 1;
   }
+  t.cards = pockets.size;
+  for (const owned of pockets.values()) if (owned) t.owned += 1; else t.needed += 1;
   t.gain = t.paidKnown ? t.gainBase - t.paid : null;
   t.pct = t.cards ? Math.round((t.owned / t.cards) * 100) : 0;
   return t;
@@ -316,7 +380,7 @@ export const outLine = (slot, qty = 1) => ({
   place: (() => { const b = binders.get(slot.binderId); return b ? `${b.name} · ${placeLabel(b, slot.position)}` : ''; })(),
   scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
   collectorNumber: slot.collectorNumber, finish: slot.finish, imageUrl: slot.imageUrl, variant: slot.variant,
-  grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed,
+  grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed, condition: slot.condition,
   qty, basis: costEach(slot), value: slot.marketPrice, price: slot.marketPrice,
 });
 // A Scryfall printing → a line in "cards coming in" (or a card going out that isn't in a binder).

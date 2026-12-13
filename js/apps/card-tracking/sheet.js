@@ -3,10 +3,10 @@
 // column heading to sort, filter with the box and the Show menu, select rows for
 // bulk changes, and download it as a CSV for Excel / Google Sheets.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, RARITIES } from './config.js';
+import { FINISHES, GRADING, GRADERS, RARITIES, CONDITIONS } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, costEach, pageOf, pocketOnPage, positionOf, gridOf,
+  duplicates, twinsOf, deckNames, priceFor, costEach, pageOf, pocketOnPage, positionOf, gridOf, isCase,
 } from './data.js';
 import { refreshButton, editSlot } from './binder.js';
 
@@ -49,6 +49,7 @@ const COLUMNS = [
   ['owned', 'Owned', (s) => (s.owned ? 1 : 0), true],
   ['copies', 'Copies', (s) => (s.owned ? s.copies : 0), true],
   ['dupes', 'Dupes', (s) => duplicates(s), true],
+  ['condition', 'Cond.', (s) => (s.condition ? Object.keys(CONDITIONS).indexOf(s.condition) : 9)],
   ['paid', 'Paid (each)', (s) => s.purchasePrice ?? -1, true],
   ['shipping', 'Shipping (each)', (s) => s.shippingEach ?? -1, true],
   ['market', 'Market', (s) => s.marketPrice ?? -1, true],
@@ -158,14 +159,14 @@ function row(ctx, s, cols) {
 
   const cell = {
     // Page and pocket: type a new one to move the card there (a card already there swaps with it).
-    page: () => h('td', {}, textCell('page', pageOf(binderOf(s), s.position), (v) => {
+    page: () => (isCase(binderOf(s)) ? h('td', { class: 'ct-dim', colspan: 2 }, 'In the case') : h('td', {}, textCell('page', pageOf(binderOf(s), s.position), (v) => {
       const page = Math.max(1, Math.round(Number(v) || 1));
       placeSlot(s.id, s.binderId, positionOf(binderOf(s), page, pocketOnPage(binderOf(s), s.position)));
-    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: 'Page in the binder. Type a new page to move it.' })),
-    pocket: () => h('td', {}, textCell('pocket', pocketOnPage(binderOf(s), s.position), (v) => {
+    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: 'Page in the binder. Type a new page to move it.' }))),
+    pocket: () => (isCase(binderOf(s)) ? null : h('td', {}, textCell('pocket', pocketOnPage(binderOf(s), s.position), (v) => {
       const pocket = Math.max(1, Math.min(gridOf(binderOf(s)).per, Math.round(Number(v) || 1)));
       placeSlot(s.id, s.binderId, positionOf(binderOf(s), pageOf(binderOf(s), s.position), pocket));
-    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: `Pocket on the page, 1 to ${gridOf(binderOf(s)).per}, left to right, top to bottom` })),
+    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: `Pocket on the page, 1 to ${gridOf(binderOf(s)).per}, left to right, top to bottom` }))),
     binder: () => h('td', {}, selectCell('binder', Object.fromEntries(allBinders().map((b) => [b.id, b.name])), s.binderId, (v) => moveToBinder(s.id, v))),
     name: () => h('td', { class: 'ct-sheet-name' },
       h('button', { class: `ct-hover-card ct-name-btn${s.owned ? '' : ' missing'}`, title: 'Open the card', onclick: () => editSlot(ctx, slots.get(s.id)) },
@@ -184,6 +185,7 @@ function row(ctx, s, cols) {
       const twins = twinsOf(s);
       return h('td', { class: `ct-num${n ? ' ct-dupe' : ' ct-dim'}`, title: twins.length ? `Also in: ${twins.map((x) => `${binders.get(x.binderId)?.name}${x.copies > 1 ? ` ×${x.copies}` : ''}`).join(', ')}` : '' }, n ? String(n) : '—');
     },
+    condition: () => h('td', {}, selectCell('condition', { '': '—', ...Object.fromEntries(Object.keys(CONDITIONS).map((k) => [k, k])) }, s.condition, (v) => put({ condition: v }))),
     paid: () => h('td', {}, moneyCell('paid', s.purchasePrice, (v) => put({ purchasePrice: v }), { placeholder: '—' })),
     shipping: () => h('td', {}, moneyCell('shipping', s.shippingEach, (v) => put({ shippingEach: v }), { placeholder: '—', title: 'This card\'s share of the postage, per copy (added to what it cost you)' })),
     market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? priceFor(s.prices, s.finish), marketManual: v != null }), {
@@ -242,11 +244,12 @@ function bulkBar(ctx) {
 // ---- CSV -----------------------------------------------------------------------------
 function downloadCsv(rows, binder) {
   const head = ['Binder', 'Page', 'Pocket', 'Name', 'Set', 'Set name', 'Number', 'Year', 'Rarity', 'Variant', 'Finish', 'Owned', 'Copies', 'Duplicates',
-    'Purchase price', 'Shipping (each)', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
+    'Condition', 'Purchase price', 'Shipping (each)', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
   const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = rows.map((s) => {
-    return [binderName(s), pageOf(binderOf(s), s.position), pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
-      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.shippingEach ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
+    const inCase = isCase(binderOf(s));
+    return [binderName(s), inCase ? '' : pageOf(binderOf(s), s.position), inCase ? '' : pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
+      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.condition, s.purchasePrice ?? '', s.shippingEach ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
       GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId].map(q).join(',');
   });
   const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });

@@ -4,10 +4,10 @@
 // you own them. Drag a card onto another pocket to swap them, or into an empty pocket;
 // click an empty pocket to add cards from there; click a card to edit it.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, binderColor, isShiny } from './config.js';
+import { FINISHES, GRADING, GRADERS, CONDITIONS, binderColor, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
@@ -20,6 +20,7 @@ export function binderView(ctx) {
   const { state } = ctx;
   const binder = binders.get(state.binderId);
   if (!binder) { queueMicrotask(() => ctx.go('room')); return h('div'); }
+  if (isCase(binder)) { queueMicrotask(() => ctx.go('graded')); return h('div'); }
   const list = slotsIn(binder.id);
   const t = totals(list);
   const layout = state.layout === 'sheet' ? 'sheet' : 'pages';
@@ -170,16 +171,19 @@ function pocket(ctx, binder, slot, pos) {
   }
 
   const dupes = duplicates(slot);
+  // Copies stacked in this pocket (each can have its own details), and how many in all.
+  const stack = stackOf(slot);
+  const count = stack.reduce((n, s) => n + (s.owned ? s.copies : 0), 0);
   const badges = [
-    slot.owned && slot.copies > 1 ? h('span', { class: 'ct-badge copies', title: `${slot.copies} copies (${slot.copies - 1} duplicate${slot.copies > 2 ? 's' : ''})` }, `×${slot.copies}`) : null,
-    slot.owned && slot.copies === 1 && dupes ? h('span', { class: 'ct-badge copies', title: `Also in: ${twinsOf(slot).map((s) => binders.get(s.binderId)?.name).join(', ')}` }, 'Dupe') : null,
+    count > 1 ? h('span', { class: 'ct-badge copies', title: stack.length > 1 ? `${count} copies in this pocket, each with its own details: click to see them` : `${count} copies (${count - 1} duplicate${count > 2 ? 's' : ''})` }, `×${count}`) : null,
+    count <= 1 && slot.owned && dupes ? h('span', { class: 'ct-badge copies', title: `Also in: ${twinsOf(slot).map((s) => binders.get(s.binderId)?.name).join(', ')}` }, 'Dupe') : null,
     slot.signed ? h('span', { class: 'ct-badge signed', title: 'Signed' }, '✍') : null,
     slot.onDisplay ? h('span', { class: 'ct-badge display', title: 'On display' }, '★') : null,
     slot.grading === 'submitted' ? h('span', { class: 'ct-badge grading', title: `Sent to ${slot.grader || 'grading'}` }, `⏳ ${slot.grader}`.trim()) : null,
   ].filter(Boolean);
 
   return h('div', {
-    class: `ct-pocket${slot.owned ? '' : ' missing'}`, 'data-pos': pos, tabindex: 0, role: 'button', draggable: 'true',
+    class: `ct-pocket${slot.owned ? '' : ' missing'}${stack.length > 1 ? ' stacked' : ''}`, 'data-pos': pos, tabindex: 0, role: 'button', draggable: 'true',
     title: `${where} · ${slot.name} · ${slot.setName} #${slot.collectorNumber} · ${FINISHES[slot.finish] ?? slot.finish}${slot.owned ? '' : ' · looking for it'} · ${money(slot.marketPrice)}`,
     onclick: () => editSlot(ctx, slots.get(slot.id)),
     onkeydown: (e) => { if (e.key === 'Enter') editSlot(ctx, slots.get(slot.id)); },
@@ -215,9 +219,15 @@ function foilToggle(slot) {
 }
 
 // ---- One card ---------------------------------------------------------------------
-export function editSlot(ctx, slot) {
+// Copies stacked in one pocket show as tabs; each copy has its own details. Changes to
+// every copy you've opened are kept until Save (or dropped on Cancel).
+export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
   if (!slot) return;
-  const d = { ...slot };
+  const d = drafts.get(slot.id) ?? { ...slot };
+  drafts.set(slot.id, d);
+  const stack = stackOf(slot);
+  let panelRef = null;
+  const switchTo = (other) => { panelRef?.close(); editSlot(ctx, slots.get(other.id), { drafts }); };
   const preview = h('div', { class: 'ct-edit-card' });
   const drawPreview = () => preview.replaceChildren(cardFace(d));
   drawPreview();
@@ -244,29 +254,34 @@ export function editSlot(ctx, slot) {
 
   // Exactly where it goes: binder, page, pocket. If another card is in that pocket they swap.
   const others = allBinders();
-  const here = binders.get(slot.binderId);
+  const caseStub = { id: CASE_ID, kind: 'case', name: 'Graded case', rows: 1, cols: 1, pages: 1 };
+  if (!others.some(isCase)) others.push(caseStub);
+  const here = binders.get(slot.binderId) ?? (slot.binderId === CASE_ID ? caseStub : null);
   let toBinder = here;
   const pageIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, value: pageOf(here, slot.position), 'aria-label': 'Page' });
   const pocketIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: gridOf(here).per, value: pocketOnPage(here, slot.position), 'aria-label': 'Pocket' });
   const whereNote = h('span', { class: 'ct-dim small' });
+  const pocketBits = h('span', { class: 'ct-row' }, h('span', { class: 'ct-dim small' }, 'page'), pageIn, h('span', { class: 'ct-dim small' }, 'pocket'), pocketIn);
   const drawWhere = () => {
+    pocketBits.hidden = isCase(toBinder);
+    const just = stack.length > 1 ? ' Moves just this copy; drag the card in the binder to move them all.' : '';
+    if (isCase(toBinder)) { whereNote.textContent = `Kept in the graded case, out of any binder.${just}`; return; }
     const pos = positionOf(toBinder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
     const other = pocketMap(toBinder.id).get(pos);
     const g = gridOf(toBinder);
-    whereNote.textContent = `(${g.rows}×${g.cols} pockets a page${other && other.id !== slot.id ? `; ${other.name} is there now: ${toBinder.id === slot.binderId ? 'they will swap' : 'it moves along one'}` : ''})`;
+    whereNote.textContent = `(${g.rows}×${g.cols} pockets a page${other && !stack.some((x) => x.id === other.id) ? `; ${other.name} is there now: ${toBinder.id === slot.binderId ? 'they will swap' : 'it moves along one'}` : ''})${just}`;
   };
   pageIn.addEventListener('input', drawWhere);
   pocketIn.addEventListener('input', drawWhere);
   drawWhere();
   const where = h('div', { class: 'ct-row' },
     h('select', { class: 'ct-input ct-mini', 'aria-label': 'Binder', onchange: (e) => {
-      toBinder = binders.get(e.target.value);
+      toBinder = others.find((b) => b.id === e.target.value);
       const next = toBinder.id === slot.binderId ? slot.position : lastPocket(toBinder.id) + 1;
       pageIn.value = pageOf(toBinder, next); pocketIn.value = pocketOnPage(toBinder, next); pocketIn.max = gridOf(toBinder).per;
       drawWhere();
-    } }, ...others.map((b) => h('option', { value: b.id, selected: b.id === slot.binderId }, b.name))),
-    h('span', { class: 'ct-dim small' }, 'page'), pageIn,
-    h('span', { class: 'ct-dim small' }, 'pocket'), pocketIn,
+    } }, ...others.map((b) => h('option', { value: b.id, selected: b.id === slot.binderId }, isCase(b) ? 'Graded case (not in a binder)' : b.name))),
+    pocketBits,
     whereNote);
 
   // Pick a different printing of the same card.
@@ -294,17 +309,46 @@ export function editSlot(ctx, slot) {
   } }, 'Change printing');
   const setText = () => `${d.setName} · ${d.setCode.toUpperCase()} #${d.collectorNumber}${d.releaseYear ? ` · ${d.releaseYear}` : ''}${d.variant ? ` · ${d.variant}` : ''}`;
   const setLine = h('span', {}, setText());
-  const twins = twinsOf(slot);
+  const inStack = new Set(stack.map((s) => s.id));
+  const twins = twinsOf(slot).filter((s) => !inStack.has(s.id));
 
-  panel(ctx, slot.name, h('div', { class: 'ct-edit' },
+  // The copies in this pocket, as tabs.
+  const summary = (x) => [
+    x.owned ? '' : 'Looking for it',
+    FINISHES[x.finish] ?? x.finish,
+    x.condition,
+    x.grading === 'graded' ? `${x.grader} ${x.grade}`.trim() : x.grading === 'submitted' ? `At ${x.grader || 'grading'}` : '',
+    x.signed ? 'Signed' : '',
+    x.purchasePrice != null ? `paid ${money(x.purchasePrice)}` : '',
+    x.copies > 1 ? `×${x.copies}` : '',
+  ].filter(Boolean).join(' · ');
+  const copyTabs = stack.length > 1 ? h('div', { class: 'ct-copy-tabs wide', role: 'tablist', 'aria-label': 'Copies in this pocket' },
+    ...stack.map((s, i) => {
+      const x = drafts.get(s.id) ?? s;
+      const on = s.id === slot.id;
+      return h('button', { type: 'button', role: 'tab', class: `ct-copy-tab${on ? ' on' : ''}`, 'aria-selected': String(on), onclick: () => { if (!on) switchTo(s); } },
+        h('b', {}, `Copy ${i + 1}`), h('span', {}, summary(x)));
+    })) : null;
+  const copiesIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, step: 1, value: d.copies, 'aria-label': 'Identical copies', oninput: (e) => { d.copies = Number(e.target.value) || 1; } });
+  const copies = h('div', { class: 'ct-field wide' }, h('span', {}, 'Copies'),
+    h('div', { class: 'ct-row' },
+      copiesIn, h('span', { class: 'ct-dim small' }, 'identical'),
+      d.copies > 1 ? h('button', { type: 'button', class: 'ct-btn small', title: 'Make each copy a record of its own (same details to start), so each can have its own price, condition, finish, grading, and signature. Done right away.',
+        onclick: () => { splitCopies({ ...d }); d.copies = 1; switchTo(slot); } }, `Split ×${d.copies} into separate copies`) : null,
+      h('button', { type: 'button', class: 'ct-btn small', title: 'Another copy of this card in the same pocket, with its own price, condition, finish, grading, and signature. Added right away.',
+        onclick: () => switchTo(addCopy({ ...d })) }, '+ Another copy with its own details')));
+
+  panelRef = panel(ctx, stack.length > 1 ? `${slot.name} · copy ${stack.findIndex((s) => s.id === slot.id) + 1} of ${stack.length}` : slot.name, h('div', { class: 'ct-edit' },
     h('div', { class: 'ct-edit-side' },
       preview,
       h('label', { class: 'ct-own-big' }, h('input', { type: 'checkbox', checked: d.owned, onchange: (e) => { d.owned = e.target.checked; drawPreview(); } }), h('span', {}, 'I own this card')),
       h('div', { class: 'ct-links' }, link(d.tcgplayerUrl, 'TCGplayer'), link(d.scryfallUri, 'Scryfall'))),
     h('div', { class: 'ct-form' },
+      copyTabs,
       h('div', { class: 'ct-field wide' }, h('span', {}, 'Printing'), h('div', { class: 'ct-row' }, setLine, d.manaCost ? h('span', { class: 'ct-mana' }, manaSymbols(d.manaCost)) : null, changePrinting), printBox),
       field('Finish', finishSel),
-      field('Copies you own', h('input', { class: 'ct-input', type: 'number', min: 1, step: 1, value: d.copies, oninput: (e) => { d.copies = Number(e.target.value) || 1; } })),
+      copies,
+      field('Condition', h('select', { class: 'ct-input', onchange: (e) => { d.condition = e.target.value; } }, ...options(CONDITIONS, d.condition, { blank: 'Not set' }))),
       field('Purchase price (each)', num('purchasePrice', { placeholder: '0.00' })),
       field('Shipping (each)', num('shippingEach', { placeholder: '0.00', title: 'This card\'s share of the postage on the order it came in, per copy. Logging a buy or trade fills it in; it\'s added to what the card cost you.' })),
       field('Market price', market),
@@ -315,17 +359,28 @@ export function editSlot(ctx, slot) {
       field('Binder and pocket', where, 'wide'),
       field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { d.notes = e.target.value; } }, d.notes), 'wide'))), {
     submit(close) {
-      saveSlot({ ...d, binderId: slot.binderId, position: slot.position });
-      const pos = positionOf(toBinder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
-      if (toBinder.id !== slot.binderId || pos !== slot.position) placeSlot(slot.id, toBinder.id, pos);
+      // Every copy you opened, then the move (the copies in the pocket move together).
+      for (const [id, x] of drafts) {
+        const now = slots.get(id);
+        if (now) saveSlot({ ...x, binderId: now.binderId, position: now.position });
+      }
+      if (isCase(toBinder)) {
+        gradedCase();
+        if (slot.binderId !== CASE_ID) placeSlot(slot.id, CASE_ID, null, { alone: true });
+      } else {
+        const pos = positionOf(toBinder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
+        if (toBinder.id !== slot.binderId || pos !== slot.position) placeSlot(slot.id, toBinder.id, pos, { alone: true });
+      }
       close();
     },
     remove(close) {
-      if (!confirm(`Take ${slot.name} out of this binder?`)) return;
+      const one = stack.length > 1;
+      if (!confirm(one ? `Remove this copy of ${slot.name}? The other copies stay.` : `Take ${slot.name} out of ${slot.binderId === CASE_ID ? 'the case' : 'this binder'}?`)) return;
       removeSlot(slot.id);
       close();
+      if (one) editSlot(ctx, slots.get(stack.find((s) => s.id !== slot.id).id), { drafts });
     },
-    removeLabel: 'Remove from binder',
+    removeLabel: stack.length > 1 ? 'Remove this copy' : slot.binderId === CASE_ID ? 'Remove from the case' : 'Remove from binder',
     extra: slot.owned ? h('button', {
       type: 'button', class: 'ct-btn', title: 'Record a sale or trade of this card (the ledger updates the binder)',
       onclick: () => { ctx.host.querySelector('.ct-overlay')?.remove(); editDeal(ctx, { kind: 'sale', cardsOut: [outLine(slot)] }); },

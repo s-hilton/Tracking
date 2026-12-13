@@ -2,12 +2,12 @@
 // Drag a binder to a new spot (any shelf), or use Move left / right in its settings.
 import { h } from '../../ui.js';
 import { BINDER_COLORS, PER_SHELF, GRIDS, binderColor } from './config.js';
-import { allBinders, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals } from './data.js';
+import { allBinders, shelfBinders, gradedSlots, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals } from './data.js';
 import { panel, field } from './parts.js';
 import { refreshButton } from './binder.js';
 
 export function room(ctx) {
-  const list = allBinders();
+  const list = shelfBinders();
   const t = totals(allSlots());
 
   const plaque = h('div', { class: 'ct-plaque' },
@@ -17,7 +17,7 @@ export function room(ctx) {
     t.gain != null ? h('span', { class: t.gain >= 0 ? 'up' : 'down' }, signedMoney(Math.round(t.gain)), ' vs paid') : null);
 
   const top = h('div', { class: 'ct-room-top' },
-    h('h1', { class: 'ct-room-title' }, 'Card Room'),
+    h('h1', { class: 'ct-room-title' }, 'The Manavault'),
     plaque,
     h('div', { class: 'ct-room-actions' },
       h('button', { class: 'ct-btn', title: 'Sales, trades, and buys: profit and loss', onclick: () => ctx.go('deals') }, '📒 Sales & trades'),
@@ -27,6 +27,7 @@ export function room(ctx) {
   // Shelves of PER_SHELF binders; the last one also holds "+ New binder".
   const things = list.map((b, i) => binderSpine(ctx, b, i));
   things.push(ledgerBook(ctx));
+  things.push(slabCase(ctx));
   things.push(h('button', { class: 'ct-shelf-add', title: 'Make a new binder', onclick: () => editBinder(ctx) }, '+', h('span', {}, 'New binder')));
   const rows = [];
   for (let i = 0; i < things.length; i += PER_SHELF) rows.push(things.slice(i, i + PER_SHELF));
@@ -61,6 +62,19 @@ function ledgerBook(ctx) {
     waiting ? h('span', { class: 'ct-ledger-book-flag', title: `${waiting} waiting` }, String(waiting)) : null);
 }
 
+// The graded case on the shelf: a little stand of slabs. Every graded card, in a binder
+// or not.
+function slabCase(ctx) {
+  const list = gradedSlots();
+  const graded = list.filter((s) => s.grading === 'graded').length;
+  const out = list.filter((s) => s.grading === 'submitted').length;
+  return h('button', { class: 'ct-slab-case', title: `Graded cards: ${graded} graded${out ? `, ${out} out being graded` : ''}`, onclick: () => ctx.go('graded') },
+    h('span', { class: 'ct-slab-case-slabs', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+    h('span', { class: 'ct-slab-case-label' }, 'Graded'),
+    h('span', { class: 'ct-slab-case-sub' }, `${graded} slab${graded === 1 ? '' : 's'}`),
+    out ? h('span', { class: 'ct-ledger-book-flag', title: `${out} out being graded` }, String(out)) : null);
+}
+
 // One binder standing on the shelf: leather spine, name, how full it is.
 function binderSpine(ctx, binder, index) {
   const t = totals(slotsIn(binder.id));
@@ -84,7 +98,7 @@ function binderSpine(ctx, binder, index) {
       el.classList.remove('drop-before', 'drop-after');
       if (!id || id === binder.id) return;
       e.preventDefault();
-      const from = allBinders().findIndex((b) => b.id === id);
+      const from = shelfBinders().findIndex((b) => b.id === id);
       let to = index + (e.offsetX > el.offsetWidth / 2 ? 1 : 0);
       if (from < to) to -= 1;
       moveBinder(id, to);
@@ -106,7 +120,7 @@ export function editBinder(ctx, existing = null) {
     type: 'button', class: `ct-swatch${(draft.color || binderColor(draft)) === c ? ' on' : ''}`, style: `--c:${c}`, title: c, 'aria-label': `Colour ${c}`,
     onclick: (e) => { draft.color = c; swatches.querySelectorAll('.ct-swatch').forEach((s) => s.classList.toggle('on', s === e.currentTarget)); },
   })));
-  const list = allBinders();
+  const list = shelfBinders();
   let pos = existing ? list.findIndex((b) => b.id === existing.id) : -1;
   const note = h('span', { class: 'ct-dim small' });
   const left = h('button', { type: 'button', class: 'ct-btn small', onclick: () => shift(-1) }, '← Move left');
