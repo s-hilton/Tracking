@@ -70,6 +70,8 @@ export const slots = define('card_slots', 'cards:slots', {
   marketManual: ['market_manual', 'bool'],
   prices: ['prices', 'obj'],
   pricesAt: ['prices_at', 'ts'],
+  mpPrices: ['mp_prices', 'obj'],
+  manapoolUrl: ['manapool_url', 'text'],
   grading: ['grading', 'text'],
   grader: ['grader', 'text'],
   grade: ['grade', 'text'],
@@ -158,13 +160,15 @@ export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s
 export const blankSlot = (extra = {}) => ({
   binderId: '', position: 0, scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
-  owned: false, copies: 1, purchasePrice: null, marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
+  owned: false, copies: 1, purchasePrice: null, marketPrice: null, marketManual: false, prices: {}, pricesAt: null, mpPrices: {}, manapoolUrl: '',
   grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
   ...extra,
 });
 
 // The market price of a printing in a finish, from the prices Scryfall gave us.
 export const priceFor = (prices, finish) => prices?.[finish] ?? null;
+// Mana Pool's price for a card in its finish (from the last refresh), or null.
+export const mpPriceOf = (s) => s.mpPrices?.[s.finish] ?? null;
 
 // Move every card at or after `from` along by `by` pockets (to open up a gap).
 function shiftFrom(binderId, from, by) {
@@ -258,12 +262,14 @@ export function duplicates(slot) {
 export const deckNames = () => [...new Set(slots.all().map((s) => s.deck.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 export function totals(list) {
-  const t = { cards: list.length, owned: 0, needed: 0, copies: 0, value: 0, paid: 0, paidKnown: 0, gainBase: 0, toComplete: 0, unpriced: 0 };
+  const t = { cards: list.length, owned: 0, needed: 0, copies: 0, value: 0, paid: 0, paidKnown: 0, gainBase: 0, toComplete: 0, unpriced: 0, mpValue: 0, mpKnown: 0 };
   for (const s of list) {
     if (s.owned) {
       t.owned += 1;
       t.copies += s.copies;
       t.value += (s.marketPrice ?? 0) * s.copies;
+      const mp = mpPriceOf(s);
+      if (mp != null) { t.mpValue += mp * s.copies; t.mpKnown += 1; }
       if (s.purchasePrice != null) { t.paid += s.purchasePrice * s.copies; t.paidKnown += 1; t.gainBase += (s.marketPrice ?? 0) * s.copies; }
     } else {
       t.needed += 1;

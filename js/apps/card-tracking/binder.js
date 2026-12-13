@@ -7,11 +7,11 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, binderColor } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, outLine, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, outLine, mpPriceOf, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
-import { panel, field, options, link, cardFace, manaSymbols } from './parts.js';
+import { panel, field, options, link, fill, cardFace, manaSymbols } from './parts.js';
 import { editBinder } from './shelves.js';
 import { editDeal } from './deals.js';
 import { refreshPrices, refreshing, printingsOf } from './scryfall.js';
@@ -43,6 +43,7 @@ export function binderView(ctx) {
         stat('Cards', `${t.owned} / ${t.cards}`),
         stat('Complete', `${t.pct}%`),
         stat('Value (owned)', money(t.value)),
+        t.mpKnown ? stat('Mana Pool value', money(t.mpValue)) : null,
         stat('Paid', t.paidKnown ? money(t.paid) : '—'),
         t.gain != null ? stat('Gain', signedMoney(t.gain), t.gain >= 0 ? 'up' : 'down') : null,
         stat('To complete', money(t.toComplete))),
@@ -58,7 +59,8 @@ export function refreshButton(ctx) {
       const status = ctx.host.querySelector('.ct-status');
       try {
         const res = await refreshPrices((text) => { btn.textContent = text; });
-        ctx.note = `Prices updated for ${res.updated} card${res.updated === 1 ? '' : 's'}.`;
+        ctx.note = `Prices updated for ${res.updated} card${res.updated === 1 ? '' : 's'}`
+          + (res.manapoolError ? `. TCGplayer's only: ${res.manapoolError}.` : res.manapool != null ? ` (${res.manapool} listed on Mana Pool).` : '.');
       } catch (err) {
         ctx.note = `Couldn't get prices: ${err.message}`;
       }
@@ -66,6 +68,7 @@ export function refreshButton(ctx) {
       ctx.refresh();
     },
   }, refreshing() ? 'Getting prices…' : '↻ Prices');
+  btn.title = 'Get today\'s TCGplayer market prices (from Scryfall) and Mana Pool prices for every card';
   return btn;
 }
 
@@ -199,13 +202,13 @@ export function editSlot(ctx, slot) {
   const text = (key, attrs = {}) => h('input', { class: 'ct-input', value: d[key] ?? '', ...attrs, oninput: (e) => { d[key] = e.target.value; } });
   const check = (key, label, after) => h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: Boolean(d[key]), onchange: (e) => { d[key] = e.target.checked; after?.(); } }), label);
 
-  const finishSel = h('select', { class: 'ct-input', onchange: (e) => { d.finish = e.target.value; if (!d.marketManual) { d.marketPrice = priceFor(d.prices, d.finish); market.value = d.marketPrice ?? ''; } drawPreview(); } },
+  const finishSel = h('select', { class: 'ct-input', onchange: (e) => { d.finish = e.target.value; if (!d.marketManual) { d.marketPrice = priceFor(d.prices, d.finish); market.value = d.marketPrice ?? ''; } drawPreview(); drawMp(); } },
     ...options(Object.fromEntries((d.finishes?.length ? d.finishes : Object.keys(FINISHES)).map((f) => [f, FINISHES[f] ?? f])), d.finish));
   const market = h('input', { class: 'ct-input', type: 'number', step: '0.01', min: 0, value: d.marketPrice ?? '', placeholder: 'from TCGplayer',
     oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? priceFor(d.prices, d.finish) : Number(e.target.value); } });
 
   const gradeBox = h('div', { class: 'ct-row' });
-  const drawGrade = () => gradeBox.replaceChildren(
+  const drawGrade = () => fill(gradeBox,
     h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grading', onchange: (e) => { d.grading = e.target.value; drawGrade(); drawPreview(); } }, ...options(GRADING, d.grading)),
     d.grading === 'raw' ? null : h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grader', onchange: (e) => { d.grader = e.target.value; drawPreview(); } }, ...options(Object.fromEntries(GRADERS.map((g) => [g, g])), d.grader, { blank: 'Company…' })),
     d.grading === 'graded' ? h('input', { class: 'ct-input ct-mini', placeholder: 'Grade, e.g. 10', value: d.grade, 'aria-label': 'Grade', oninput: (e) => { d.grade = e.target.value; drawPreview(); } }) : null);
@@ -252,19 +255,28 @@ export function editSlot(ctx, slot) {
       printBox.replaceChildren(...list.map((p) => h('button', {
         type: 'button', class: `ct-find-card small${p.scryfallId === d.scryfallId ? ' on' : ''}`, title: `${p.setName} #${p.collectorNumber}${p.variant ? ` · ${p.variant}` : ''}`,
         onclick: () => {
-          Object.assign(d, p);
+          Object.assign(d, p, { mpPrices: {}, manapoolUrl: '' }); // Mana Pool's price comes with the next refresh
           if (!p.finishes.includes(d.finish)) d.finish = p.finishes[0];
           if (!d.marketManual) d.marketPrice = priceFor(p.prices, d.finish);
           d.pricesAt = Date.now();
           printBox.querySelectorAll('.ct-find-card').forEach((b) => b.classList.toggle('on', b === printBox.children[list.indexOf(p)]));
-          finishSel.replaceChildren(...options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
+          fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
           market.value = d.marketPrice ?? '';
           setLine.textContent = setText();
           drawPreview();
+          drawMp();
         },
       }, h('img', { src: p.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }), h('span', { class: 'ct-find-set' }, `${p.setCode.toUpperCase()} #${p.collectorNumber}`), h('span', { class: `ct-find-variant${p.variant ? '' : ' regular'}` }, p.variant || 'Regular'), h('span', { class: 'ct-find-price' }, money(priceFor(p.prices, p.finishes[0]))))));
     } catch (err) { printBox.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
   } }, 'Change printing');
+  // Mana Pool's near-mint price for this finish, linked to the card's Mana Pool page.
+  const mpLine = () => {
+    const p = mpPriceOf(d);
+    if (p != null) return d.manapoolUrl ? link(d.manapoolUrl, money(p)) : money(p);
+    return h('span', { class: 'ct-dim small' }, 'Not listed (or not fetched yet: ↻ Prices)');
+  };
+  const mpEl = h('p', { class: 'ct-mp' });
+  const drawMp = () => mpEl.replaceChildren(mpLine());
   const setText = () => `${d.setName} · ${d.setCode.toUpperCase()} #${d.collectorNumber}${d.releaseYear ? ` · ${d.releaseYear}` : ''}${d.variant ? ` · ${d.variant}` : ''}`;
   const setLine = h('span', {}, setText());
   const twins = twinsOf(slot);
@@ -273,13 +285,14 @@ export function editSlot(ctx, slot) {
     h('div', { class: 'ct-edit-side' },
       preview,
       h('label', { class: 'ct-own-big' }, h('input', { type: 'checkbox', checked: d.owned, onchange: (e) => { d.owned = e.target.checked; drawPreview(); } }), h('span', {}, 'I own this card')),
-      h('div', { class: 'ct-links' }, link(d.tcgplayerUrl, 'TCGplayer'), link(d.scryfallUri, 'Scryfall'))),
+      h('div', { class: 'ct-links' }, link(d.tcgplayerUrl, 'TCGplayer'), link(d.manapoolUrl, 'Mana Pool'), link(d.scryfallUri, 'Scryfall'))),
     h('div', { class: 'ct-form' },
       h('div', { class: 'ct-field wide' }, h('span', {}, 'Printing'), h('div', { class: 'ct-row' }, setLine, d.manaCost ? h('span', { class: 'ct-mana' }, manaSymbols(d.manaCost)) : null, changePrinting), printBox),
       field('Finish', finishSel),
       field('Copies you own', h('input', { class: 'ct-input', type: 'number', min: 1, step: 1, value: d.copies, oninput: (e) => { d.copies = Number(e.target.value) || 1; } })),
       field('Purchase price (each)', num('purchasePrice', { placeholder: '0.00' })),
-      field('Market price', market),
+      field('Market price (TCGplayer)', market),
+      field('Mana Pool (near mint)', (drawMp(), mpEl)),
       field('Grading', gradeBox, 'wide'),
       field('Deck it\'s in', h('div', {}, deckInput, h('datalist', { id: decks }, ...deckNames().map((n) => h('option', { value: n }))))),
       h('div', { class: 'ct-field' }, h('span', {}, 'Also'), h('div', { class: 'ct-checks' }, check('signed', 'Signed'), check('onDisplay', 'On display'))),
