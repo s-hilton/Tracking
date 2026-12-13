@@ -7,7 +7,6 @@ import { FINISHES, GRADING, GRADERS, RARITIES } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
   duplicates, twinsOf, deckNames, priceFor, pageOf, pocketOnPage, positionOf, gridOf,
-  mpPriceOf,
 } from './data.js';
 import { refreshButton, editSlot } from './binder.js';
 
@@ -51,7 +50,6 @@ const COLUMNS = [
   ['dupes', 'Dupes', (s) => duplicates(s), true],
   ['paid', 'Paid (each)', (s) => s.purchasePrice ?? -1, true],
   ['market', 'Market', (s) => s.marketPrice ?? -1, true],
-  ['manapool', 'Mana Pool', (s) => mpPriceOf(s) ?? -1, true],
   ['gain', 'Gain', (s) => gainOf(s) ?? -Infinity, true],
   ['grading', 'Grading', (s) => `${s.grading === 'graded' ? 0 : s.grading === 'submitted' ? 1 : 2}${s.grader}${String(s.grade).padStart(4, '0')}`],
   ['signed', 'Signed', (s) => (s.signed ? 1 : 0), true],
@@ -114,7 +112,6 @@ export function sheet(ctx, list, { binder = null } = {}) {
     h('span', {}, h('b', {}, t.copies.toLocaleString()), ' copies'),
     h('span', {}, 'Paid ', h('b', {}, t.paidKnown ? money(t.paid) : '—')),
     h('span', {}, 'Market value ', h('b', {}, money(t.value))),
-    t.mpKnown ? h('span', { title: `${t.mpKnown} owned card${t.mpKnown === 1 ? '' : 's'} listed on Mana Pool` }, 'Mana Pool value ', h('b', {}, money(t.mpValue))) : null,
     t.gain != null ? h('span', { class: t.gain >= 0 ? 'up' : 'down' }, 'Gain ', h('b', {}, signedMoney(t.gain))) : null,
     h('span', {}, 'To complete ', h('b', {}, money(t.toComplete))),
     t.unpriced ? h('span', { class: 'ct-dim' }, `${t.unpriced} without a price`) : null);
@@ -188,11 +185,6 @@ function row(ctx, s, cols) {
     market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? priceFor(s.prices, s.finish), marketManual: v != null }), {
       placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : 'TCGplayer market price, from Scryfall. Type over it to use your own.',
     })),
-    manapool: () => {
-      const p = mpPriceOf(s);
-      return h('td', { class: `ct-num${p == null ? ' ct-dim' : ''}`, title: 'Mana Pool near-mint price at the last ↻ Prices (read-only)' },
-        p == null ? '—' : s.manapoolUrl ? h('a', { class: 'ct-a', href: s.manapoolUrl, target: '_blank', rel: 'noopener noreferrer' }, money(p)) : money(p));
-    },
     gain: () => { const g = gainOf(s); return h('td', { class: `ct-num ${g == null ? 'ct-dim' : g >= 0 ? 'up' : 'down'}` }, g == null ? '—' : signedMoney(g)); },
     grading: () => h('td', { class: 'ct-grading' },
       selectCell('grading', GRADING, s.grading, (v) => put({ grading: v })),
@@ -246,12 +238,12 @@ function bulkBar(ctx) {
 // ---- CSV -----------------------------------------------------------------------------
 function downloadCsv(rows, binder) {
   const head = ['Binder', 'Page', 'Pocket', 'Name', 'Set', 'Set name', 'Number', 'Year', 'Rarity', 'Variant', 'Finish', 'Owned', 'Copies', 'Duplicates',
-    'Purchase price', 'Market price', 'Market price is mine', 'Mana Pool price', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID', 'Mana Pool link'];
+    'Purchase price', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
   const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = rows.map((s) => {
     return [binderName(s), pageOf(binderOf(s), s.position), pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
-      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', mpPriceOf(s) ?? '', gainOf(s)?.toFixed(2) ?? '',
-      GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId, s.manapoolUrl].map(q).join(',');
+      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
+      GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId].map(q).join(',');
   });
   const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');

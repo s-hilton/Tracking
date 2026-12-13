@@ -2,7 +2,6 @@
 // TCGplayer market prices (Scryfall's usd / usd_foil / usd_etched are TCGplayer's).
 // Free, no key, called straight from the browser.
 import { slots, saveSlots, priceFor } from './data.js';
-import { manaPoolPrices } from './manapool.js';
 
 const API = 'https://api.scryfall.com';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,10 +125,8 @@ export async function search(query, { maxPages = 4, unique = 'prints' } = {}) {
 let running = false;
 export const refreshing = () => running;
 
-// Fetch today's prices for every card in every binder: TCGplayer's (from Scryfall, 75 cards
-// a request), then Mana Pool's (one download of their price list). Prices you typed in
-// yourself are left alone. If Mana Pool can't be reached, TCGplayer's prices still update
-// and the result says why Mana Pool's didn't ({ updated, manapool, manapoolError }).
+// Fetch today's prices for every card in every binder (75 cards a request).
+// Prices you typed in yourself are left alone.
 export async function refreshPrices(onProgress = () => {}) {
   if (running) return { updated: 0 };
   running = true;
@@ -142,19 +139,13 @@ export async function refreshPrices(onProgress = () => {}) {
       const res = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map((id) => ({ id })) }) });
       for (const card of res?.data ?? []) found.set(card.id, card);
     }
-    onProgress('Getting Mana Pool prices…');
-    let mp = null;
-    let manapoolError = '';
-    try { mp = await manaPoolPrices(new Set(ids)); } catch (err) { manapoolError = err.message; }
     const changed = [];
     for (const s of list) {
       const card = found.get(s.scryfallId);
       if (!card) continue;
       const prices = pricesOf(card);
-      const listed = mp?.get(s.scryfallId);
       changed.push({
         ...s,
-        ...(mp ? { mpPrices: listed?.prices ?? {}, manapoolUrl: listed?.url || s.manapoolUrl } : {}),
         prices,
         pricesAt: Date.now(),
         marketPrice: s.marketManual ? s.marketPrice : priceFor(prices, s.finish),
@@ -163,7 +154,7 @@ export async function refreshPrices(onProgress = () => {}) {
       });
     }
     saveSlots(changed);
-    return { updated: changed.length, manapool: mp ? changed.filter((s) => mp.has(s.scryfallId)).length : null, manapoolError };
+    return { updated: changed.length };
   } finally {
     running = false;
   }
