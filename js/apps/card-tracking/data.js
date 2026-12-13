@@ -4,7 +4,7 @@
 //            and their layout: rows × cols pockets a page, how many pages
 //   slots    one pocket each (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
 //            what you paid, market price, grading, signed, the deck it's in, on display
-//   deals    the ledger: sales, trades and buys, with the cards that went out and came in
+//   deals    the ledger: sales, trades, and buys, with the cards that went out and came in
 import { createCollection } from '../../cloud.js';
 import { uid } from '../../storage.js';
 import { PRICE_STALE_DAYS } from './config.js';
@@ -279,7 +279,7 @@ export function totals(list) {
 // Cards whose market price is more than a week old (for the sticky note).
 export const pricesStale = () => slots.all().filter((s) => s.scryfallId && !s.marketManual && (!s.pricesAt || Date.now() - s.pricesAt > PRICE_STALE_DAYS * 86400000));
 
-// ---- Sales, trades and buys -------------------------------------------------------
+// ---- Sales, trades, and buys ------------------------------------------------------
 // A deal moves cards out of your binders (sales, trades) and into them (trades, buys).
 // Each card in a deal is a snapshot, so the ledger keeps reading right as binders change.
 export const today = () => new Date().toISOString().slice(0, 10);

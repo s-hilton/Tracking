@@ -1,4 +1,4 @@
-// The ledger: sales, trades and buys.
+// The ledger: sales, trades, and buys.
 //
 //   Sale   cards go out of your binders, money comes in (less fees and postage).
 //          Profit = what you got − fees − postage − what you paid for the cards.
@@ -74,7 +74,7 @@ export function ledgerView(ctx) {
         h('span', { class: 'ct-dim small' }, `${plural(shown.length, 'deal')}`),
         everything.length ? h('button', { class: 'ct-btn small', onclick: () => downloadCsv(shown) }, '⤓ CSV') : null),
       everything.length ? ledgerTable(ctx, shown) : h('div', { class: 'ct-ledger-empty' },
-        h('p', {}, 'Nothing here yet. Record a sale, a trade or a buy and the binders update to match.'),
+        h('p', {}, 'Nothing here yet. Record a sale, a trade, or a buy, and the binders update to match.'),
         h('p', { class: 'ct-dim small' }, 'Tip: you can also sell or trade a card straight from its pocket: click the card, then “Sell or trade…”.')),
       everything.length ? h('div', { class: 'ct-sheet-totals' },
         h('span', {}, h('b', {}, plural(t.count, 'deal'))),
@@ -406,7 +406,7 @@ export function editDeal(ctx, start = {}) {
   const pastVenues = [...new Set([...deals.all().map((x) => x.venue).filter(Boolean), ...VENUES])];
   const details = h('div', { class: 'ct-form ct-deal-details' },
     field('Date', h('input', { class: 'ct-input', type: 'date', value: d.date, oninput: (e) => { d.date = e.target.value; } })),
-    field('With (who)', h('div', {}, withList(whoList, { class: 'ct-input', value: d.who, placeholder: 'Buyer, seller or trade partner', oninput: (e) => { d.who = e.target.value; } }),
+    field('With (who)', h('div', {}, withList(whoList, { class: 'ct-input', value: d.who, placeholder: 'Buyer, seller, or trade partner', oninput: (e) => { d.who = e.target.value; } }),
       h('datalist', { id: whoList }, ...pastWho.map((n) => h('option', { value: n }))))),
     field('Where', h('div', {}, withList(venueList, { class: 'ct-input', value: d.venue, placeholder: 'TCGplayer, eBay, a store, in person…', oninput: (e) => { d.venue = e.target.value; } }),
       h('datalist', { id: venueList }, ...pastVenues.map((n) => h('option', { value: n }))))),
@@ -421,7 +421,7 @@ export function editDeal(ctx, start = {}) {
     h('div', { class: 'ct-deal-foot' },
       field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { d.notes = e.target.value; } }, d.notes ?? ''), 'wide'),
       summary),
-    locked ? h('p', { class: 'ct-dim small' }, 'The binders already changed for this deal, so its cards are fixed. You can still change the prices, money and status; to change the cards, delete the deal and record it again.') : null,
+    locked ? h('p', { class: 'ct-dim small' }, 'The binders already changed for this deal, so its cards are fixed. You can still change the prices, money, and status; to change the cards, delete the deal and record it again.') : null,
     error), {
     label: isNew ? `Save ${KINDS[d.kind].toLowerCase()}` : 'Save',
     submit(close) {

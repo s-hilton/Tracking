@@ -60,7 +60,7 @@ const COLUMNS = [
 
 export function sheet(ctx, list, { binder = null } = {}) {
   const { state } = ctx;
-  // Sort, filter and paging are kept per binder (and for the all-binders sheet).
+  // Sort, filter, and paging are kept per binder (and for the all-binders sheet).
   state.sheets ??= {};
   const sh = (state.sheets[binder?.id ?? 'all'] ??= { sort: '', dir: 1, query: '', show: '', limit: PAGE });
   measure();

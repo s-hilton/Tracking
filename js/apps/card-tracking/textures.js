@@ -1,5 +1,5 @@
 // The room's materials, drawn as SVG so nothing has to be downloaded: wood grain,
-// embossed wallpaper, pebbled leather, felt, cardboard fibre and paper. Each one is
+// embossed wallpaper, pebbled leather, felt, cardboard fibre, and paper. Each one is
 // set as a CSS variable (--tex-wood, --tex-wall, …) on the app, for card-tracking.css.
 const svg = (w, hgt, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${hgt}'>${body}</svg>`)}")`;
 

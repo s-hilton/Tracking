@@ -8,9 +8,9 @@
 //   binder.js     inside a binder: pages of pockets (grey until owned), the card editor
 //   finder.js     adding cards with Scryfall (a name → its printings, or any search)
 //   sheet.js      the spreadsheet, for one binder or every binder
-//   deals.js      the ledger: sales, trades and buys (profit and loss; binders update to match)
-//   textures.js   the room's wood, wallpaper, leather and felt (drawn as SVG)
-//   parts.js      panels, fields and the card picture
+//   deals.js      the ledger: sales, trades, and buys (profit and loss; binders update to match)
+//   textures.js   the room's wood, wallpaper, leather, and felt (drawn as SVG)
+//   parts.js      panels, fields, and the card picture
 import { h, loadStyles } from '../../ui.js';
 import { load, save } from '../../storage.js';
 import { STORES, deals, pricesStale, pendingDeals } from './data.js';
@@ -37,7 +37,7 @@ export default {
   size: { w: 1100, h: 740 },
 
   // On the sticky note:
-  //   - each sale, trade or buy that's still waiting (not paid, or cards not here yet):
+  //   - each sale, trade, or buy that's still waiting (not paid, or cards not here yet):
   //     tap to open it, tick when it's done (the cards that came in become owned)
   //   - refresh market prices when they're more than a week old (tick = refresh now)
   todos: () => {

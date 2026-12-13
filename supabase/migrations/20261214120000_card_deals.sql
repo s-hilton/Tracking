@@ -1,4 +1,4 @@
--- Card Tracking app (js/apps/card-tracking): the ledger of sales, trades and buys.
+-- Card Tracking app (js/apps/card-tracking): the ledger of sales, trades, and buys.
 -- Every row is private to the signed-in user.
 --
 -- One row per deal. The cards that went out and came in are kept as a snapshot
@@ -13,7 +13,7 @@ create table if not exists public.card_deals (
   id         text        not null,
   kind       text        not null default 'sale',  -- sale | trade | buy
   deal_date  text        not null default '',      -- yyyy-mm-dd
-  who        text        not null default '',      -- buyer, seller or trade partner
+  who        text        not null default '',      -- buyer, seller, or trade partner
   venue      text        not null default '',      -- TCGplayer, eBay, a store, in person ...
   status     text        not null default 'done',  -- done | waiting (payment or cards still to come)
   cash_in    numeric(12,2),                        -- money you got
