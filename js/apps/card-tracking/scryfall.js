@@ -22,21 +22,43 @@ async function call(path, init) {
   return res.json();
 }
 
-// Borderless, Showcase, Extended art, special foils …
+// The art style of a printing: Borderless, Showcase, Extended art, Galaxy foil, Poster …
+// Every special treatment Scryfall marks (frame effects and promo types) shows up, including
+// ones new sets bring that aren't in these lists yet (they get a tidied-up name).
+// No label means the regular version.
+const FRAME_NAMES = {
+  showcase: 'Showcase', extendedart: 'Extended art', inverted: 'Inverted', shatteredglass: 'Shattered glass',
+  fullart: 'Full art', textless: 'Textless', etched: '',
+};
+// Frame effects that are about the rules or the card type, not the art style.
+const FRAME_SKIP = new Set(['legendary', 'miracle', 'nyxtouched', 'draft', 'devoid', 'tombstone', 'colorshifted', 'companion', 'lesson', 'spree', 'enchantment', 'snow',
+  'sunmoondfc', 'compasslanddfc', 'originpwdfc', 'mooneldrazidfc', 'waxingandwaningmoondfc', 'convertdfc', 'fandfc', 'upsidedowndfc', 'etched']);
+const PROMO_NAMES = {
+  serialized: 'Serialized', textured: 'Textured foil', galaxyfoil: 'Galaxy foil', surgefoil: 'Surge foil', halofoil: 'Halo foil', confettifoil: 'Confetti foil',
+  raisedfoil: 'Raised foil', stepandcompleat: 'Step-and-compleat', oilslick: 'Oil slick', prerelease: 'Prerelease', buyabox: 'Buy-a-box', japanshowcase: 'Japan showcase',
+  poster: 'Poster', neonink: 'Neon ink', ripplefoil: 'Ripple foil', fracturefoil: 'Fracture foil', manafoil: 'Mana foil', firstplacefoil: 'First-place foil',
+  doublerainbow: 'Double rainbow', embossed: 'Embossed', invisibleink: 'Invisible ink', gilded: 'Gilded foil', silverfoil: 'Silver foil', rainbowfoil: 'Rainbow foil',
+  cosmicfoil: 'Cosmic foil', singularityfoil: 'Singularity foil', dragonscalefoil: 'Dragonscale foil', chocobotrackfoil: 'Chocobo track foil', headliner: 'Headliner',
+  concept: 'Concept art', thick: 'Thick', datestamped: 'Date stamped', promopack: 'Promo pack', bundle: 'Bundle', boxtopper: 'Box topper',
+  stamped: 'Stamped', playerrewards: 'Player rewards', judgegift: 'Judge gift', fnm: 'FNM', release: 'Release', storechampionship: 'Store championship',
+  duels: 'Duels', convention: 'Convention', resale: 'Resale', glossy: 'Glossy', scroll: 'Scroll', ampersand: 'Ampersand', dossier: 'Dossier', vault: 'Vault',
+};
+// Promo types every collector-booster card has, which say nothing about the art.
+const PROMO_SKIP = new Set(['boosterfun', 'setpromo', 'startercollection', 'intropack', 'planeswalkerdeck', 'league', 'instore', 'event', 'universesbeyond', 'sldbonus']);
+const tidy = (word) => word.replace(/foil$/, ' foil').replace(/^./, (c) => c.toUpperCase());
+
 function variantOf(card) {
   const bits = [];
-  if (card.border_color === 'borderless') bits.push('Borderless');
-  const fx = card.frame_effects ?? [];
-  if (fx.includes('showcase')) bits.push('Showcase');
-  if (fx.includes('extendedart')) bits.push('Extended art');
-  if (fx.includes('inverted')) bits.push('Inverted');
-  const promo = card.promo_types ?? [];
-  for (const [key, label] of [['serialized', 'Serialized'], ['textured', 'Textured foil'], ['galaxyfoil', 'Galaxy foil'], ['surgefoil', 'Surge foil'], ['halofoil', 'Halo foil'], ['confettifoil', 'Confetti foil'], ['raisedfoil', 'Raised foil'], ['stepandcompleat', 'Step-and-compleat'], ['oilslick', 'Oil slick'], ['prerelease', 'Prerelease'], ['buyabox', 'Buy-a-box'], ['japanshowcase', 'Japan showcase']]) {
-    if (promo.includes(key)) bits.push(label);
-  }
-  if (card.full_art && !bits.includes('Borderless')) bits.push('Full art');
+  const add = (label) => { if (label && !bits.includes(label)) bits.push(label); };
+  if (card.border_color === 'borderless') add('Borderless');
+  for (const fx of card.frame_effects ?? []) if (!FRAME_SKIP.has(fx)) add(FRAME_NAMES[fx] ?? tidy(fx));
+  for (const promo of card.promo_types ?? []) if (!PROMO_SKIP.has(promo)) add(PROMO_NAMES[promo] ?? tidy(promo));
+  if (card.full_art && !bits.includes('Borderless')) add('Full art');
+  if (card.textless) add('Textless');
   return bits.join(', ');
 }
+// The separate style tags in a printing's label ("Borderless, Galaxy foil" → two tags).
+export const stylesOf = (printing) => (printing.variant ? printing.variant.split(', ') : ['Regular']);
 
 const pricesOf = (card) => ({ nonfoil: n(card.prices?.usd), foil: n(card.prices?.usd_foil), etched: n(card.prices?.usd_etched) });
 
@@ -70,10 +92,18 @@ export async function cardNames(prefix) {
   return (await call(`/cards/autocomplete?q=${encodeURIComponent(prefix)}`))?.data ?? [];
 }
 
-// Every printing of exactly this name, newest first.
+// Every printing of exactly this name, newest first: every set, and every art style in
+// each set (regular, borderless, showcase, galaxy foil, poster …). Cards printed hundreds of
+// times come in several pages; all of them are followed.
 export async function printingsOf(name) {
   const q = `!"${name.replace(/"/g, '')}" include:extras`;
-  return ((await call(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(q)}`))?.data ?? []).map(draft);
+  let page = await call(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(q)}`);
+  const cards = [];
+  for (let pages = 0; page && pages < 8; pages += 1) {
+    cards.push(...page.data.map(draft));
+    page = page.has_more ? await call(page.next_page) : null;
+  }
+  return cards;
 }
 
 // Any Scryfall search (e.g. "e:dsk r:m", "t:dragon is:showcase"). Follows up to

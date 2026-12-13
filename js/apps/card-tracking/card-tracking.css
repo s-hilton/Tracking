@@ -399,8 +399,11 @@ input.ct-mini { width: 90px; }
 
 /* ============================ The spreadsheet ============================ */
 .ct-sheet-view { display: grid; gap: 10px; }
-.ct-sheet-wrap { max-height: calc(100vh - 220px); overflow: auto; background: rgba(12, 22, 18, 0.72); }
+/* The sheet scrolls inside its own box, sized to the window under the sticky top bar,
+   so the column headings stay frozen at the top while the rows scroll. */
+.ct-sheet-wrap { max-height: var(--sheet-h, calc(100vh - 220px)); min-height: 240px; overflow: auto; overscroll-behavior: contain; background: rgba(12, 22, 18, 0.72); }
 .ct-sheet { font-size: 13.5px; }
+.ct-sheet thead th { position: sticky; top: 0; }
 .ct-sheet th { z-index: 2; padding: 0; background: #163428; border-bottom: 1px solid rgba(214, 178, 106, 0.4); }
 .ct-sort { width: 100%; padding: 8px 8px; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: nowrap; cursor: pointer; }
 .ct-sort:hover { color: #f5dfa5; }
@@ -637,3 +640,12 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
   .ct-deal-lines td:nth-child(2) { flex: 1 1 60%; }
   .ct-ledger-book { width: 110px; }
 }
+
+/* Art style labels on printings: "Regular" quietly, special styles in violet */
+.ct-find-variant.regular { color: var(--dim); opacity: 0.75; }
+.ct-deal-print .ct-find-variant { max-width: 100%; }
+
+/* Frozen headings in the ledger too */
+.ct-ledger .ct-table-wrap { max-height: var(--sheet-h, calc(100vh - 220px)); min-height: 200px; overflow: auto; overscroll-behavior: contain; }
+.ct-ledger-table thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 rgba(214, 178, 106, 0.4); }
+.ct-sheet thead th { box-shadow: 0 1px 0 rgba(214, 178, 106, 0.4); }
