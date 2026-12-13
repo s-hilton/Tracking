@@ -20,7 +20,9 @@ import { fill, manaSymbols } from './parts.js';
 
 const looksLikeSearch = (text) => /[:<>=]/.test(text) || /^\?/.test(text);
 
-export function finder(ctx, binder) {
+// opts.intoCase: adding slabs to the graded case (owned, no pockets to choose);
+// opts.added(cards) runs after each add.
+export function finder(ctx, binder, opts = {}) {
   ctx.finders ??= new Map();
   const cached = ctx.finders.get(binder.id);
   if (cached) { cached.sync(); return cached; }
@@ -84,7 +86,9 @@ export function finder(ctx, binder) {
 
   const el = h('div', { class: 'ct-finder' },
     h('div', { class: 'ct-find-row' }, modeSeg, h('div', { class: 'ct-find-box' }, input, suggest), go),
-    h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote),
+    opts.intoCase
+      ? h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add to the case as'), finish, h('span', { class: 'ct-dim' }, 'Owned and graded; you\'ll fill in the grader and grade next.'))
+      : h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote),
     results);
 
   // ---- name / set suggestions ----
@@ -187,9 +191,16 @@ export function finder(ctx, binder) {
   }
   function add(list) {
     if (!list.length) return;
-    const where = place.value;
-    const added = addToBinder(binder.id, list, { owned: own.checked, finish: finish.value, place: where, start: startPos() });
+    const where = opts.intoCase ? 'end' : place.value;
+    const owned = opts.intoCase || own.checked;
+    const added = addToBinder(binder.id, list, { owned, finish: finish.value, place: where, start: startPos() });
     st.picked = new Set();
+    if (opts.intoCase) {
+      st.note = `Added ${added.length} card${added.length === 1 ? '' : 's'} to the case.`;
+      draw();
+      opts.added?.(added);
+      return;
+    }
     const first = added[0].position;
     const last = added.at(-1).position;
     st.note = `Added ${added.length} card${added.length === 1 ? '' : 's'}${own.checked ? '' : ' (grey until you own them)'}: ${placeLabel(binder, first)}${added.length > 1 ? ` to ${placeLabel(binder, last).replace('Page', 'page')}` : ''}.`;

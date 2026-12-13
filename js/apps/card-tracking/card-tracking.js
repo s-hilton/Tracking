@@ -6,6 +6,8 @@
 //   scryfall.js   names, printings, Scryfall searches, TCGplayer market prices
 //   shelves.js    the room: shelves of binders; make, rename, reorder, delete binders
 //   binder.js     inside a binder: pages of pockets (grey until owned), the card editor
+//                 (copies stacked in one pocket each get their own details)
+//   graded.js     the graded case: every graded card, from binders and the case
 //   finder.js     adding cards with Scryfall (a name → its printings, or any search)
 //   sheet.js      the spreadsheet, for one binder or every binder
 //   deals.js      the ledger: sales, trades, and buys (profit and loss; binders update to match)
@@ -18,6 +20,7 @@ import { onIntent } from '../../intents.js';
 import { ledgerView, editDeal, markDone, KINDS } from './deals.js';
 import { room } from './shelves.js';
 import { binderView } from './binder.js';
+import { gradedView } from './graded.js';
 import { allView, wireHoverImages } from './sheet.js';
 import { applyTextures } from './textures.js';
 import { refreshPrices, refreshing } from './scryfall.js';
@@ -66,7 +69,7 @@ export default {
   mount(root) {
     const saved = load('cards:ui2', {});
     const state = {
-      view: ['binder', 'sheet', 'deals'].includes(saved.view) ? saved.view : 'room',
+      view: ['binder', 'sheet', 'deals', 'graded'].includes(saved.view) ? saved.view : 'room',
       binderId: saved.binderId ?? '',
       layout: saved.layout ?? 'pages',
       sheets: Object.fromEntries(Object.entries(saved.sheets ?? {}).map(([k, v]) => [k, { ...v, query: '', limit: null }])),
@@ -104,7 +107,7 @@ export default {
       const scroll = content.scrollTop;
       const wrap = content.querySelector('.ct-sheet-wrap');
       const sideways = wrap?.scrollLeft ?? 0;
-      content.replaceChildren(state.view === 'binder' ? binderView(ctx) : state.view === 'sheet' ? allView(ctx) : state.view === 'deals' ? ledgerView(ctx) : room(ctx));
+      content.replaceChildren(state.view === 'binder' ? binderView(ctx) : state.view === 'sheet' ? allView(ctx) : state.view === 'deals' ? ledgerView(ctx) : state.view === 'graded' ? gradedView(ctx) : room(ctx));
       fitSheet();
       content.scrollTop = scroll;
       const newWrap = content.querySelector('.ct-sheet-wrap');

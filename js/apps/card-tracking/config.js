@@ -6,6 +6,9 @@ export const isShiny = (finish) => finish === 'foil' || finish === 'etched';
 export const GRADING = { raw: 'Raw', submitted: 'Sent to grade', graded: 'Graded' };
 export const GRADERS = ['PSA', 'BGS', 'CGC', 'SGC', 'TAG'];
 
+// A raw card's condition (TCGplayer's scale).
+export const CONDITIONS = { NM: 'Near mint', LP: 'Lightly played', MP: 'Moderately played', HP: 'Heavily played', DMG: 'Damaged' };
+
 export const RARITIES = { common: 'C', uncommon: 'U', rare: 'R', mythic: 'M', special: 'S', bonus: 'B' };
 
 // Binder colours (leatherette).
