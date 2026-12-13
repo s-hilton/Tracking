@@ -7,7 +7,7 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, CONDITIONS, binderColor, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, marketFor, conditionShares, setConditionShares, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
@@ -177,6 +177,7 @@ function pocket(ctx, binder, slot, pos) {
   const badges = [
     count > 1 ? h('span', { class: 'ct-badge copies', title: stack.length > 1 ? `${count} copies in this pocket, each with its own details: click to see them` : `${count} copies (${count - 1} duplicate${count > 2 ? 's' : ''})` }, `×${count}`) : null,
     count <= 1 && slot.owned && dupes ? h('span', { class: 'ct-badge copies', title: `Also in: ${twinsOf(slot).map((s) => binders.get(s.binderId)?.name).join(', ')}` }, 'Dupe') : null,
+    slot.owned && slot.grading !== 'graded' && slot.condition && slot.condition !== 'NM' ? h('span', { class: 'ct-badge cond', title: CONDITIONS[slot.condition] }, slot.condition) : null,
     slot.signed ? h('span', { class: 'ct-badge signed', title: 'Signed' }, '✍') : null,
     slot.onDisplay ? h('span', { class: 'ct-badge display', title: 'On display' }, '★') : null,
     slot.grading === 'submitted' ? h('span', { class: 'ct-badge grading', title: `Sent to ${slot.grader || 'grading'}` }, `⏳ ${slot.grader}`.trim()) : null,
@@ -201,6 +202,26 @@ function pocket(ctx, binder, slot, pos) {
     onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), owned: !slot.owned }); },
   }, slot.owned ? '✓' : '+'),
   foilToggle(slot));
+}
+
+// What each condition is worth, as a share of near mint. Saving re-prices every raw card
+// with a condition (prices you typed yourself stay).
+function editShares(ctx, after) {
+  const shares = conditionShares();
+  const inputs = Object.keys(CONDITIONS).filter((k) => k !== 'NM').map((k) => [k, h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: 100, step: 1, value: Math.round(shares[k] * 100), 'aria-label': `${CONDITIONS[k]} percent` })]);
+  const { overlay } = panel(ctx, 'Condition prices', h('div', { class: 'ct-form' },
+    h('p', { class: 'ct-dim small wide' }, 'Scryfall gives TCGplayer\'s near-mint market price. A raw card in another condition is worth a share of it. Set the share for each condition: every raw card with that condition is re-priced (prices you typed yourself stay).'),
+    ...inputs.map(([k, input]) => field(`${CONDITIONS[k]} (${k})`, h('span', { class: 'ct-row' }, input, h('span', { class: 'ct-dim' }, '% of near mint'))))), {
+    label: 'Save and re-price',
+    submit(close) {
+      const next = Object.fromEntries(inputs.map(([k, input]) => [k, Math.min(100, Math.max(1, Number(input.value) || 100)) / 100]));
+      const n = setConditionShares(next);
+      close();
+      ctx.note = `Condition prices saved${n ? `; re-priced ${n} card${n === 1 ? '' : 's'}` : ''}.`;
+      after?.();
+    },
+  });
+  overlay.classList.add('ct-over-panel');
 }
 
 // The foil button next to the owned button: steps through the finishes this printing
@@ -236,17 +257,31 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
   const text = (key, attrs = {}) => h('input', { class: 'ct-input', value: d[key] ?? '', ...attrs, oninput: (e) => { d[key] = e.target.value; } });
   const check = (key, label, after) => h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: Boolean(d[key]), onchange: (e) => { d[key] = e.target.checked; after?.(); } }), label);
 
-  const finishSel = h('select', { class: 'ct-input', onchange: (e) => { d.finish = e.target.value; if (!d.marketManual) { d.marketPrice = priceFor(d.prices, d.finish); market.value = d.marketPrice ?? ''; } drawPreview(); } },
+  // The market price follows the printing, finish, condition, and grading (until you type your own).
+  const reprice = () => { if (!d.marketManual) { d.marketPrice = marketFor(d); market.value = d.marketPrice ?? ''; } drawPriceNote(); };
+  const finishSel = h('select', { class: 'ct-input', onchange: (e) => { d.finish = e.target.value; reprice(); drawPreview(); } },
     ...options(Object.fromEntries((d.finishes?.length ? d.finishes : Object.keys(FINISHES)).map((f) => [f, FINISHES[f] ?? f])), d.finish));
   const market = h('input', { class: 'ct-input', type: 'number', step: '0.01', min: 0, value: d.marketPrice ?? '', placeholder: 'from TCGplayer',
-    oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? priceFor(d.prices, d.finish) : Number(e.target.value); } });
+    oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? marketFor(d) : Number(e.target.value); drawPriceNote(); } });
+  // Under the market price: how it was worked out for this condition, and the shares to change.
+  const priceNote = h('div', { class: 'ct-price-note' });
+  function drawPriceNote() {
+    const nm = priceFor(d.prices, d.finish);
+    const share = conditionShares()[d.condition];
+    const shows = !d.marketManual && nm != null && d.grading !== 'graded' && d.condition && d.condition !== 'NM';
+    fill(priceNote,
+      shows ? h('span', { class: 'ct-dim small' }, `Near mint ${money(nm)} × ${Math.round(share * 100)}% for ${d.condition}`) : null,
+      d.marketManual ? h('span', { class: 'ct-dim small' }, 'Your own price. Clear it to go back to TCGplayer\'s.') : null,
+      d.grading !== 'graded' ? h('button', { type: 'button', class: 'ct-link small', onclick: () => editShares(ctx, () => { reprice(); }) }, 'Condition %') : null);
+  }
 
   const gradeBox = h('div', { class: 'ct-row' });
   const drawGrade = () => fill(gradeBox,
-    h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grading', onchange: (e) => { d.grading = e.target.value; drawGrade(); drawPreview(); } }, ...options(GRADING, d.grading)),
+    h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grading', onchange: (e) => { d.grading = e.target.value; drawGrade(); drawPreview(); reprice(); } }, ...options(GRADING, d.grading)),
     d.grading === 'raw' ? null : h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grader', onchange: (e) => { d.grader = e.target.value; drawPreview(); } }, ...options(Object.fromEntries(GRADERS.map((g) => [g, g])), d.grader, { blank: 'Company…' })),
     d.grading === 'graded' ? h('input', { class: 'ct-input ct-mini', placeholder: 'Grade, e.g. 10', value: d.grade, 'aria-label': 'Grade', oninput: (e) => { d.grade = e.target.value; drawPreview(); } }) : null);
   drawGrade();
+  drawPriceNote();
 
   const decks = `ct-decks-${slot.id}`;
   const deckInput = text('deck', { placeholder: 'Not in a deck', 'aria-label': 'Deck' });
@@ -296,7 +331,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
         onclick: () => {
           Object.assign(d, p);
           if (!p.finishes.includes(d.finish)) d.finish = p.finishes[0];
-          if (!d.marketManual) d.marketPrice = priceFor(p.prices, d.finish);
+          if (!d.marketManual) d.marketPrice = marketFor(d);
           d.pricesAt = Date.now();
           printBox.querySelectorAll('.ct-find-card').forEach((b) => b.classList.toggle('on', b === printBox.children[list.indexOf(p)]));
           fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
@@ -348,10 +383,10 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
       h('div', { class: 'ct-field wide' }, h('span', {}, 'Printing'), h('div', { class: 'ct-row' }, setLine, d.manaCost ? h('span', { class: 'ct-mana' }, manaSymbols(d.manaCost)) : null, changePrinting), printBox),
       field('Finish', finishSel),
       copies,
-      field('Condition', h('select', { class: 'ct-input', onchange: (e) => { d.condition = e.target.value; } }, ...options(CONDITIONS, d.condition, { blank: 'Not set' }))),
+      field('Condition', h('select', { class: 'ct-input', onchange: (e) => { d.condition = e.target.value; reprice(); } }, ...options(CONDITIONS, d.condition, { blank: 'Not set' }))),
       field('Purchase price (each)', num('purchasePrice', { placeholder: '0.00' })),
       field('Shipping (each)', num('shippingEach', { placeholder: '0.00', title: 'This card\'s share of the postage on the order it came in, per copy. Logging a buy or trade fills it in; it\'s added to what the card cost you.' })),
-      field('Market price', market),
+      h('label', { class: 'ct-field' }, h('span', {}, 'Market price'), market, priceNote),
       field('Grading', gradeBox, 'wide'),
       field('Deck it\'s in', h('div', {}, deckInput, h('datalist', { id: decks }, ...deckNames().map((n) => h('option', { value: n }))))),
       h('div', { class: 'ct-field' }, h('span', {}, 'Also'), h('div', { class: 'ct-checks' }, check('signed', 'Signed'), check('onDisplay', 'On display'))),

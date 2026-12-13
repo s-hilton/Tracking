@@ -9,8 +9,9 @@
 //            their own, stacked in the same pocket.
 //   deals    the ledger: sales, trades, and buys, with the cards that went out and came in
 import { createCollection } from '../../cloud.js';
+import { loadSetting, saveSetting } from '../../synced.js';
 import { uid } from '../../storage.js';
-import { PRICE_STALE_DAYS } from './config.js';
+import { PRICE_STALE_DAYS, CONDITION_SHARE } from './config.js';
 
 // How each JS value is written to / read from its column.
 const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v));
@@ -198,6 +199,29 @@ export const costEach = (s) => (s.purchasePrice == null ? null : s.purchasePrice
 // The market price of a printing in a finish, from the prices Scryfall gave us.
 export const priceFor = (prices, finish) => prices?.[finish] ?? null;
 
+// ---- Condition ------------------------------------------------------------------------
+// Scryfall's price is TCGplayer's near-mint market price. A raw card in another condition
+// is worth a share of it (CONDITION_SHARE, or your own shares, which sync).
+export const conditionShares = () => ({ ...CONDITION_SHARE, ...loadSetting('cards:condition-shares', {}) });
+const roundCents = (n) => Math.round(n * 100) / 100;
+// What a card is worth at market: its printing and finish, in its condition when it's raw.
+// Graded cards keep the plain market price (a slab's price is your own to type in).
+export function marketFor(s, finish = s.finish, prices = s.prices) {
+  const nm = priceFor(prices, finish);
+  if (nm == null) return null;
+  if (s.grading === 'graded' || !s.condition || s.condition === 'NM') return nm;
+  return roundCents(nm * (conditionShares()[s.condition] ?? 1));
+}
+// Change the shares, then re-price every raw card with a condition (except prices you typed).
+export function setConditionShares(shares) {
+  saveSetting('cards:condition-shares', shares);
+  const changed = slots.all().filter((s) => !s.marketManual && s.condition && s.condition !== 'NM' && s.grading !== 'graded')
+    .map((s) => ({ s, price: marketFor(s) })).filter(({ s, price }) => price != null && price !== s.marketPrice)
+    .map(({ s, price }) => stamp({ ...s, marketPrice: price }));
+  if (changed.length) slots.upsertMany(changed);
+  return changed.length;
+}
+
 // Move every card at or after `from` along by `by` pockets (to open up a gap).
 function shiftFrom(binderId, from, by) {
   const moved = slotsIn(binderId).filter((s) => s.position >= from).map((s) => stamp({ ...s, position: s.position + by }));
@@ -227,8 +251,8 @@ export function saveSlot(record) {
   const next = stamp({ ...record });
   next.copies = Math.max(1, Math.round(Number(next.copies) || 1));
   if (next.grading === 'raw') { next.grader = ''; next.grade = ''; }
-  // A new finish brings its own market price, unless you typed one in.
-  if (!next.marketManual) next.marketPrice = priceFor(next.prices, next.finish) ?? next.marketPrice;
+  // A new finish or condition brings its own market price, unless you typed one in.
+  if (!next.marketManual) next.marketPrice = marketFor(next) ?? next.marketPrice;
   slots.upsert(next);
   return next;
 }
@@ -479,7 +503,7 @@ export function saveDeal(record) {
       const want = c.dest?.startsWith('want:') ? slots.get(c.dest.slice(5)) : null;
       if (want && !want.owned) {
         const f = want.finishes?.includes(c.finish) ? c.finish : want.finish;
-        changes.push(stamp({ ...want, ...bits, finish: f, marketPrice: want.marketManual ? want.marketPrice : priceFor(want.prices, f) ?? want.marketPrice }));
+        changes.push(stamp({ ...want, ...bits, finish: f, marketPrice: want.marketManual ? want.marketPrice : marketFor(want, f) ?? want.marketPrice }));
         return { ...c, slotId: want.id };
       }
       const binderId = c.dest?.startsWith('binder:') ? c.dest.slice(7) : want?.binderId;

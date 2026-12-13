@@ -6,7 +6,7 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, RARITIES, CONDITIONS } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, costEach, pageOf, pocketOnPage, positionOf, gridOf, isCase,
+  duplicates, twinsOf, deckNames, priceFor, marketFor, costEach, pageOf, pocketOnPage, positionOf, gridOf, isCase,
 } from './data.js';
 import { refreshButton, editSlot } from './binder.js';
 
@@ -188,8 +188,8 @@ function row(ctx, s, cols) {
     condition: () => h('td', {}, selectCell('condition', { '': '—', ...Object.fromEntries(Object.keys(CONDITIONS).map((k) => [k, k])) }, s.condition, (v) => put({ condition: v }))),
     paid: () => h('td', {}, moneyCell('paid', s.purchasePrice, (v) => put({ purchasePrice: v }), { placeholder: '—' })),
     shipping: () => h('td', {}, moneyCell('shipping', s.shippingEach, (v) => put({ shippingEach: v }), { placeholder: '—', title: 'This card\'s share of the postage, per copy (added to what it cost you)' })),
-    market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? priceFor(s.prices, s.finish), marketManual: v != null }), {
-      placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : 'TCGplayer market price, from Scryfall. Type over it to use your own.',
+    market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? marketFor(s), marketManual: v != null }), {
+      placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : `TCGplayer market price, from Scryfall${s.condition && s.condition !== 'NM' && s.grading !== 'graded' ? `, for ${s.condition} (near mint ${money(priceFor(s.prices, s.finish))})` : ''}. Type over it to use your own.`,
     })),
     gain: () => { const g = gainOf(s); return h('td', { class: `ct-num ${g == null ? 'ct-dim' : g >= 0 ? 'up' : 'down'}` }, g == null ? '—' : signedMoney(g)); },
     grading: () => h('td', { class: 'ct-grading' },
@@ -229,7 +229,7 @@ function bulkBar(ctx) {
     menu('More…', [['display', 'Put on display'], ['undisplay', 'Take off display'], ['signed', 'Mark signed'], ['unsigned', 'Not signed'], ['foil', 'Finish: foil'], ['nonfoil', 'Finish: non-foil']], (v) => {
       if (v === 'display' || v === 'undisplay') apply({ onDisplay: v === 'display' });
       else if (v === 'signed' || v === 'unsigned') apply({ signed: v === 'signed' });
-      else { saveSlots(chosen().map((s) => (s.finishes?.includes(v) ? { ...s, finish: v, marketPrice: s.marketManual ? s.marketPrice : priceFor(s.prices, v) } : s))); ctx.refresh(); }
+      else { saveSlots(chosen().map((s) => (s.finishes?.includes(v) ? { ...s, finish: v, marketPrice: s.marketManual ? s.marketPrice : marketFor(s, v) } : s))); ctx.refresh(); }
     }),
     h('button', {
       class: 'ct-btn small danger', onclick: () => {

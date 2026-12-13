@@ -8,6 +8,10 @@ export const GRADERS = ['PSA', 'BGS', 'CGC', 'SGC', 'TAG'];
 
 // A raw card's condition (TCGplayer's scale).
 export const CONDITIONS = { NM: 'Near mint', LP: 'Lightly played', MP: 'Moderately played', HP: 'Heavily played', DMG: 'Damaged' };
+// What a raw card in each condition is worth, as a share of the near-mint market price.
+// Scryfall only gives the near-mint price, so other conditions are worked out from it.
+// These are the usual starting points; change them in any card's editor (synced).
+export const CONDITION_SHARE = { NM: 1, LP: 0.85, MP: 0.7, HP: 0.5, DMG: 0.35 };
 
 export const RARITIES = { common: 'C', uncommon: 'U', rare: 'R', mythic: 'M', special: 'S', bonus: 'B' };
 

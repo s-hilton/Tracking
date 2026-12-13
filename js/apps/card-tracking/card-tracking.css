@@ -697,3 +697,9 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-copy-tab { display: grid; gap: 1px; min-width: 110px; max-width: 240px; padding: 6px 10px; border: 1px solid rgba(214, 178, 106, 0.3); border-radius: 8px; background: rgba(255, 255, 255, 0.04); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ct-copy-tab span { font-size: 12px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ct-copy-tab.on { border-color: var(--brass); background: rgba(214, 178, 106, 0.16); }
+
+/* Condition: the badge on a raw card, and how its price was worked out */
+.ct-badge.cond { background: #57534e; color: #fff; }
+.ct-price-note { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-top: 3px; }
+.ct-overlay.ct-over-panel { z-index: 11; }
+.ct-field .ct-row .ct-dim, .ct-price-note .ct-dim { text-transform: none; letter-spacing: normal; }
