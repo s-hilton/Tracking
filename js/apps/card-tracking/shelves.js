@@ -32,11 +32,22 @@ export function room(ctx) {
   return h('div', { class: 'ct-room' },
     h('div', { class: 'ct-lamp', 'aria-hidden': 'true' }),
     top,
+    portrait(),
     list.length ? null : h('p', { class: 'ct-room-hint' }, 'Start with a binder: tap “+ New binder” on the shelf.'),
     ...rows.map((row, r) => h('section', { class: 'ct-shelf' },
       h('div', { class: 'ct-shelf-items' }, ...row),
       h('div', { class: 'ct-plank', 'aria-hidden': 'true' }, r === 0 ? h('span', { class: 'ct-shelf-sign' }, 'Binders') : null))),
     h('div', { class: 'ct-floor', 'aria-hidden': 'true' }));
+}
+
+// The dog's portrait, hanging under the picture lamp in a gilt frame.
+const DOG = new URL('./dog.webp', import.meta.url).href;
+function portrait() {
+  return h('figure', { class: 'ct-portrait', 'aria-label': 'Framed portrait of the dog' },
+    h('div', { class: 'ct-portrait-wire', 'aria-hidden': 'true' }),
+    h('div', { class: 'ct-portrait-frame' },
+      h('div', { class: 'ct-portrait-mat' },
+        h('div', { class: 'ct-portrait-canvas' }, h('img', { src: DOG, alt: 'The dog', draggable: 'false' })))));
 }
 
 // One binder standing on the shelf: leather spine, name, how full it is.

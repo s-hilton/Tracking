@@ -529,3 +529,34 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
   .ct-cover { display: none; }
   .ct-spread { grid-template-columns: 1fr !important; }
 }
+
+/* ============================ The dog's portrait ============================ */
+.ct-portrait { position: relative; z-index: 2; align-self: center; margin: 44px 0 -8px; width: 190px; transform: rotate(-0.6deg); }
+.ct-portrait-wire {
+  position: absolute; left: 50%; top: -30px; width: 86px; height: 36px; transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 50% 4px, #e9cf8e 0 3px, #6d4c17 4px, transparent 5px),
+    linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(30, 20, 10, 0.9) 50%, transparent calc(50% + 1px)) left / 50% 100% no-repeat,
+    linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(30, 20, 10, 0.9) 50%, transparent calc(50% + 1px)) right / 50% 100% no-repeat;
+}
+.ct-portrait-frame {
+  padding: 13px; border-radius: 3px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.35), transparent 40%, rgba(0, 0, 0, 0.25)),
+    repeating-linear-gradient(45deg, rgba(120, 80, 20, 0.25) 0 2px, transparent 2px 5px),
+    linear-gradient(#f2d98f, #c39a42 35%, #8a6420 70%, #d9b964);
+  box-shadow:
+    inset 0 0 0 2px #6d4c17, inset 0 0 0 4px #e8cd84, inset 0 0 0 6px #7a5718,
+    inset 0 2px 4px rgba(255, 240, 200, 0.6),
+    0 14px 22px rgba(0, 0, 0, 0.65), 0 4px 6px rgba(0, 0, 0, 0.5), 0 -10px 40px rgba(255, 200, 120, 0.18);
+}
+.ct-portrait-mat { padding: 10px; background: #efe6d2; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45); }
+.ct-portrait-canvas {
+  aspect-ratio: 1; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+  background:
+    radial-gradient(ellipse 70% 60% at 42% 35%, rgba(255, 232, 180, 0.7), transparent 70%),
+    radial-gradient(ellipse 120% 100% at 50% 100%, #3a4a3a, #5d6b52 45%, #8c8a66);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+.ct-portrait-canvas img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(3px 5px 6px rgba(0, 0, 0, 0.45)) saturate(1.05); }
+@container (max-width: 760px) { .ct-portrait { width: 140px; margin-top: 30px; } }
