@@ -2,7 +2,7 @@
 // Drag a binder to a new spot (any shelf), or use Move left / right in its settings.
 import { h } from '../../ui.js';
 import { BINDER_COLORS, PER_SHELF, GRIDS, binderColor } from './config.js';
-import { allBinders, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps } from './data.js';
+import { allBinders, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals } from './data.js';
 import { panel, field } from './parts.js';
 import { refreshButton } from './binder.js';
 
@@ -20,11 +20,13 @@ export function room(ctx) {
     h('h1', { class: 'ct-room-title' }, 'Card Room'),
     plaque,
     h('div', { class: 'ct-room-actions' },
+      h('button', { class: 'ct-btn', title: 'Sales, trades and buys: profit and loss', onclick: () => ctx.go('deals') }, '📒 Sales & trades'),
       h('button', { class: 'ct-btn', title: 'Every card in every binder, as a spreadsheet', onclick: () => ctx.go('sheet', { binderId: '' }) }, '▦ Spreadsheet'),
       refreshButton(ctx)));
 
   // Shelves of PER_SHELF binders; the last one also holds "+ New binder".
   const things = list.map((b, i) => binderSpine(ctx, b, i));
+  things.push(ledgerBook(ctx));
   things.push(h('button', { class: 'ct-shelf-add', title: 'Make a new binder', onclick: () => editBinder(ctx) }, '+', h('span', {}, 'New binder')));
   const rows = [];
   for (let i = 0; i < things.length; i += PER_SHELF) rows.push(things.slice(i, i + PER_SHELF));
@@ -48,6 +50,15 @@ function portrait() {
     h('div', { class: 'ct-portrait-frame' },
       h('div', { class: 'ct-portrait-mat' },
         h('div', { class: 'ct-portrait-canvas' }, h('img', { src: DOG, alt: 'The dog', draggable: 'false' })))));
+}
+
+// The ledger lying on the shelf: sales, trades and buys.
+function ledgerBook(ctx) {
+  const waiting = pendingDeals().length;
+  return h('button', { class: 'ct-ledger-book', title: 'Sales & trades ledger', onclick: () => ctx.go('deals') },
+    h('span', { class: 'ct-ledger-book-label' }, 'Ledger'),
+    h('span', { class: 'ct-ledger-book-sub' }, 'Sales & trades'),
+    waiting ? h('span', { class: 'ct-ledger-book-flag', title: `${waiting} waiting` }, String(waiting)) : null);
 }
 
 // One binder standing on the shelf: leather spine, name, how full it is.

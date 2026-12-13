@@ -7,12 +7,13 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, binderColor } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, outLine, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
 import { panel, field, options, link, cardFace, manaSymbols } from './parts.js';
 import { editBinder } from './shelves.js';
+import { editDeal } from './deals.js';
 import { refreshPrices, refreshing, printingsOf } from './scryfall.js';
 
 export function binderView(ctx) {
@@ -297,5 +298,9 @@ export function editSlot(ctx, slot) {
       close();
     },
     removeLabel: 'Remove from binder',
+    extra: slot.owned ? h('button', {
+      type: 'button', class: 'ct-btn', title: 'Record a sale or trade of this card (the ledger updates the binder)',
+      onclick: () => { ctx.host.querySelector('.ct-overlay')?.remove(); editDeal(ctx, { kind: 'sale', cardsOut: [outLine(slot)] }); },
+    }, '💵 Sell or trade…') : null,
   }, { wide: true });
 }

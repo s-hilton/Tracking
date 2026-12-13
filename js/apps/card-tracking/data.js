@@ -4,6 +4,7 @@
 //            and their layout: rows × cols pockets a page, how many pages
 //   slots    one pocket each (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
 //            what you paid, market price, grading, signed, the deck it's in, on display
+//   deals    the ledger: sales, trades and buys, with the cards that went out and came in
 import { createCollection } from '../../cloud.js';
 import { uid } from '../../storage.js';
 import { PRICE_STALE_DAYS } from './config.js';
@@ -78,7 +79,24 @@ export const slots = define('card_slots', 'cards:slots', {
   notes: ['notes', 'text'],
 });
 
-export const STORES = [binders, slots];
+export const deals = define('card_deals', 'cards:deals', {
+  kind: ['kind', 'text'],
+  date: ['deal_date', 'text'],
+  who: ['who', 'text'],
+  venue: ['venue', 'text'],
+  status: ['status', 'text'],
+  cashIn: ['cash_in', 'num'],
+  cashOut: ['cash_out', 'num'],
+  fees: ['fees', 'num'],
+  shipping: ['shipping', 'num'],
+  cardsOut: ['cards_out', 'list'],
+  cardsIn: ['cards_in', 'list'],
+  whenGone: ['when_gone', 'text'],
+  applied: ['applied', 'bool'],
+  notes: ['notes', 'text'],
+});
+
+export const STORES = [binders, slots, deals];
 
 const stamp = (o) => ({ ...o, created: o.created ?? Date.now(), updated: Date.now() });
 
@@ -260,3 +278,133 @@ export function totals(list) {
 
 // Cards whose market price is more than a week old (for the sticky note).
 export const pricesStale = () => slots.all().filter((s) => s.scryfallId && !s.marketManual && (!s.pricesAt || Date.now() - s.pricesAt > PRICE_STALE_DAYS * 86400000));
+
+// ---- Sales, trades and buys -------------------------------------------------------
+// A deal moves cards out of your binders (sales, trades) and into them (trades, buys).
+// Each card in a deal is a snapshot, so the ledger keeps reading right as binders change.
+export const today = () => new Date().toISOString().slice(0, 10);
+export const allDeals = () => deals.all().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created ?? 0) - (a.created ?? 0));
+export const pendingDeals = () => deals.all().filter((d) => d.status === 'waiting');
+
+// A card in a binder → a line in "cards going out".
+export const outLine = (slot, qty = 1) => ({
+  key: uid(), slotId: slot.id, binderId: slot.binderId,
+  place: (() => { const b = binders.get(slot.binderId); return b ? `${b.name} · ${placeLabel(b, slot.position)}` : ''; })(),
+  scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
+  collectorNumber: slot.collectorNumber, finish: slot.finish, imageUrl: slot.imageUrl, variant: slot.variant,
+  grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed,
+  qty, basis: slot.purchasePrice, value: slot.marketPrice, price: slot.marketPrice,
+});
+// A Scryfall printing → a line in "cards coming in" (or a card going out that isn't in a binder).
+export const inLine = (d, finish = '') => {
+  const f = finish && d.finishes?.includes(finish) ? finish : d.finishes?.[0] ?? 'nonfoil';
+  const value = priceFor(d.prices, f);
+  return { key: uid(), ...d, finish: f, qty: 1, value, basis: null, price: value, dest: '', slotId: '' };
+};
+
+// Money in a deal. Unknown prices count as 0 (and are counted in unknownBasis).
+const each = (list, k) => list.reduce((n, c) => n + (Number(c[k]) || 0) * (Number(c.qty) || 0), 0);
+export function dealMath(d) {
+  const out = d.cardsOut ?? [];
+  const inn = d.cardsIn ?? [];
+  const fees = Number(d.fees) || 0;
+  const shipping = Number(d.shipping) || 0;
+  const outBasis = each(out, 'basis');
+  const unknownBasis = out.filter((c) => c.basis == null || c.basis === '').length;
+  const outValue = each(out, 'value');
+  const inValue = each(inn, 'value');
+  const cashIn = d.kind === 'sale' ? each(out, 'price') : Number(d.cashIn) || 0;
+  const cashOut = d.kind === 'buy' ? inValue : Number(d.cashOut) || 0;
+  const net = cashIn - cashOut - fees - shipping; // money that actually changed hands
+  const m = { cashIn, cashOut, fees, shipping, net, outBasis, outValue, inValue, unknownBasis, cardsOut: out.reduce((n, c) => n + (Number(c.qty) || 0), 0), cardsIn: inn.reduce((n, c) => n + (Number(c.qty) || 0), 0) };
+  if (d.kind === 'sale') m.profit = cashIn - fees - shipping - outBasis;
+  if (d.kind === 'trade') {
+    m.got = inValue + cashIn;
+    m.gave = outValue + cashOut;
+    m.balance = m.got - m.gave; // in market value: did you come out ahead?
+    m.profit = inValue + cashIn - cashOut - fees - shipping - outBasis; // against what you paid for what you gave
+  }
+  if (d.kind === 'buy') m.spent = inValue + fees + shipping;
+  return m;
+}
+
+export function dealTotals(list) {
+  const t = { count: list.length, sales: 0, sold: 0, trades: 0, buys: 0, spent: 0, profit: 0, net: 0, waiting: 0, cardsOut: 0, cardsIn: 0 };
+  for (const d of list) {
+    const m = dealMath(d);
+    if (d.kind === 'sale') { t.sales += 1; t.sold += m.cashIn; }
+    if (d.kind === 'trade') t.trades += 1;
+    if (d.kind === 'buy') { t.buys += 1; t.spent += m.spent; }
+    t.profit += m.profit ?? 0;
+    t.net += m.net;
+    t.cardsOut += m.cardsOut;
+    t.cardsIn += m.cardsIn;
+    if (d.status === 'waiting') t.waiting += 1;
+  }
+  return t;
+}
+
+// Save a deal. The first time, the binders change to match:
+//   cards out  fewer copies; when the last copy goes, its pocket empties (or it turns
+//              grey as a want again, if whenGone = 'want')
+//   cards in   fill the want they were for, or go after the last card in a binder.
+//              While a deal is waiting they sit there in grey; they colour in once it's done.
+// Later saves only update prices (what incoming cards cost you) and mark incoming cards owned when done.
+export function saveDeal(record) {
+  const d = stamp({ kind: 'sale', date: today(), who: '', venue: '', status: 'done', cardsOut: [], cardsIn: [], whenGone: 'empty', notes: '', ...record, id: record.id ?? uid() });
+  const m = dealMath(d);
+  d.cashIn = m.cashIn; d.cashOut = m.cashOut;
+  const done = d.status === 'done';
+  const changes = [];
+  if (!d.applied) {
+    for (const c of d.cardsOut) {
+      const s = c.slotId && slots.get(c.slotId);
+      if (!s) continue;
+      const qty = Math.max(1, Number(c.qty) || 1);
+      if (s.owned && s.copies > qty) changes.push(stamp({ ...s, copies: s.copies - qty }));
+      else if (d.whenGone === 'want') changes.push(stamp({ ...s, owned: false, copies: 1, purchasePrice: null, deck: '', onDisplay: false }));
+      else slots.remove(s.id);
+    }
+    d.cardsIn = d.cardsIn.map((c) => {
+      const qty = Math.max(1, Number(c.qty) || 1);
+      const bits = { owned: done, copies: qty, purchasePrice: c.value ?? null };
+      const want = c.dest?.startsWith('want:') ? slots.get(c.dest.slice(5)) : null;
+      if (want && !want.owned) {
+        const f = want.finishes?.includes(c.finish) ? c.finish : want.finish;
+        changes.push(stamp({ ...want, ...bits, finish: f, marketPrice: want.marketManual ? want.marketPrice : priceFor(want.prices, f) ?? want.marketPrice }));
+        return { ...c, slotId: want.id };
+      }
+      const binderId = c.dest?.startsWith('binder:') ? c.dest.slice(7) : want?.binderId;
+      if (!binderId || !binders.get(binderId)) return c;
+      const { key, qty: _q, value, basis, price, dest, slotId, place, ...card } = c; // only the card's own fields go in the pocket
+      const [added] = addToBinder(binderId, [card], { owned: done, finish: c.finish });
+      changes.push(stamp({ ...added, ...bits }));
+      return { ...c, slotId: added.id };
+    });
+    d.applied = true;
+  } else {
+    for (const c of d.cardsIn) {
+      const s = c.slotId && slots.get(c.slotId);
+      if (!s) continue;
+      const next = { ...s, purchasePrice: c.value ?? s.purchasePrice };
+      if (done) next.owned = true;
+      if (next.owned !== s.owned || next.purchasePrice !== s.purchasePrice) changes.push(stamp(next));
+    }
+  }
+  if (changes.length) slots.upsertMany(changes);
+  deals.upsert(d);
+  return d;
+}
+export const removeDeal = (id) => deals.remove(id);
+
+// Owned cards to pick from for "cards going out", best matches first.
+export function ownedMatching(text, limit = 30) {
+  const q = text.trim().toLowerCase();
+  if (!q) return [];
+  return allSlots().filter((s) => s.owned && (s.name.toLowerCase().includes(q) || `${s.setCode} ${s.collectorNumber}`.toLowerCase().includes(q)))
+    .sort((a, b) => (b.name.toLowerCase().startsWith(q) ? 1 : 0) - (a.name.toLowerCase().startsWith(q) ? 1 : 0))
+    .slice(0, limit);
+}
+// Grey cards (wants) that this card could fill: same card, exact printing first.
+export const wantsFor = (c) => allSlots().filter((s) => !s.owned && (s.oracleId && c.oracleId ? s.oracleId === c.oracleId : s.name === c.name))
+  .sort((a, b) => (b.scryfallId === c.scryfallId) - (a.scryfallId === c.scryfallId));
