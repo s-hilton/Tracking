@@ -1,0 +1,308 @@
+// Adding cards to a binder with Scryfall. Two ways to look:
+//
+//   Cards  type a name → pick it → every printing shows as pictures;
+//          or any Scryfall search (e.g.  e:dsk r:m   t:dragon is:showcase) and press Enter
+//   Sets   type a set's name or code → pick the set → every card in it as a checklist
+//          you can read down (number, name, rarity, type, price), tick the ones you want
+//
+// Then choose where they go in the binder (after the last card, into empty pockets,
+// from a page and pocket, or inserted there pushing later cards along) and Add.
+// Clicking an empty pocket in the binder aims the next add at that pocket.
+// New cards go in as "looking for" (grey) unless "I own these" is ticked.
+import { h } from '../../ui.js';
+import { FINISHES, RARITIES } from './config.js';
+import { slotsIn, addToBinder, money, priceFor, gridOf, lastPocket, positionOf, pageOf, pocketOnPage, placeLabel } from './data.js';
+import { cardNames, printingsOf, search, findSets, setCards } from './scryfall.js';
+import { fill, manaSymbols } from './parts.js';
+
+const looksLikeSearch = (text) => /[:<>=]/.test(text) || /^\?/.test(text);
+
+export function finder(ctx, binder) {
+  ctx.finders ??= new Map();
+  const cached = ctx.finders.get(binder.id);
+  if (cached) { cached.sync(); return cached; }
+
+  const st = {
+    mode: 'cards', names: [], active: -1, sets: [], results: [], picked: new Set(), title: '', set: null, busy: false, note: '',
+    view: 'pictures', filter: '', rarities: new Set(), hideHave: false, hideVariants: false, lastClick: -1,
+  };
+  let timer = 0;
+  let ticket = 0;
+
+  // ---- the search row ----
+  const input = h('input', {
+    class: 'ct-input ct-find-input', type: 'search', autocomplete: 'off', spellcheck: false, 'aria-autocomplete': 'list', 'data-cell': `finder-${binder.id}`,
+  });
+  const suggest = h('ul', { class: 'ct-find-suggest', role: 'listbox', hidden: true });
+  const modeSeg = h('div', { class: 'ct-seg', role: 'group', 'aria-label': 'Look for' });
+  const setMode = (mode) => {
+    st.mode = mode; closeSuggest();
+    modeSeg.replaceChildren(
+      h('button', { type: 'button', class: mode === 'cards' ? 'on' : '', 'aria-pressed': String(mode === 'cards'), onclick: () => { setMode('cards'); input.focus(); } }, '🔎 Cards'),
+      h('button', { type: 'button', class: mode === 'sets' ? 'on' : '', 'aria-pressed': String(mode === 'sets'), onclick: () => { setMode('sets'); input.focus(); } }, '📚 Sets'));
+    input.placeholder = mode === 'sets' ? 'Find a set: its name or code, e.g. Duskmourn, dsk, Alpha' : 'Type a card name, or a Scryfall search like  e:dsk r:m  (Enter)';
+    input.setAttribute('aria-label', mode === 'sets' ? 'Set name or code' : 'Card name or Scryfall search');
+    go.textContent = mode === 'sets' ? 'Find set' : 'Search Scryfall';
+  };
+  const go = h('button', { type: 'button', class: 'ct-btn', onclick: () => (st.mode === 'sets' ? lookForSets(input.value) : runSearch(input.value)) });
+
+  // ---- what to add: finish, owned, where ----
+  const finish = h('select', { class: 'ct-input ct-find-small', title: 'Finish for the cards you add', 'aria-label': 'Finish' },
+    h('option', { value: '' }, 'Usual finish'), ...Object.entries(FINISHES).map(([k, v]) => h('option', { value: k }, v)));
+  const own = h('input', { type: 'checkbox' });
+  const ownBox = h('label', { class: 'ct-check ct-find-own', title: 'Leave unticked for cards you are looking for: they show in grey until you own them' }, own, 'I own these');
+  const place = h('select', { class: 'ct-input ct-find-small', 'aria-label': 'Where they go' },
+    h('option', { value: 'end' }, 'After the last card'),
+    h('option', { value: 'empty' }, 'Into the first empty pockets'),
+    h('option', { value: 'at' }, 'From page / pocket…'),
+    h('option', { value: 'insert' }, 'Insert at page / pocket… (push later cards along)'));
+  const pageIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, value: 1, 'aria-label': 'Page' });
+  const pocketIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, value: 1, 'aria-label': 'Pocket' });
+  const placeAt = h('span', { class: 'ct-find-at' }, 'page', pageIn, 'pocket', pocketIn);
+  const placeNote = h('span', { class: 'ct-dim small' });
+  const startPos = () => positionOf(binder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
+  const drawPlace = () => {
+    const aimed = place.value === 'at' || place.value === 'insert';
+    placeAt.hidden = !aimed;
+    pocketIn.max = gridOf(binder).per;
+    el.target = aimed ? startPos() : null;
+    const next = lastPocket(binder.id) + 1;
+    placeNote.textContent = place.value === 'end' ? `(starts at ${placeLabel(binder, next)})` : '';
+    ctx.host.querySelectorAll('.ct-pocket.target').forEach((p) => p.classList.remove('target'));
+    if (el.target != null) ctx.host.querySelector(`.ct-pocket[data-pos="${el.target}"]`)?.classList.add('target');
+  };
+  place.addEventListener('change', drawPlace);
+  pageIn.addEventListener('input', drawPlace);
+  pocketIn.addEventListener('input', drawPlace);
+
+  const head = h('div', { class: 'ct-find-head' });
+  const body = h('div', { class: 'ct-find-body' });
+  const results = h('div', { class: 'ct-find-results', hidden: true }, head, body);
+
+  const el = h('div', { class: 'ct-finder' },
+    h('div', { class: 'ct-find-row' }, modeSeg, h('div', { class: 'ct-find-box' }, input, suggest), go),
+    h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote),
+    results);
+
+  // ---- name / set suggestions ----
+  const closeSuggest = () => { suggest.hidden = true; st.names = []; st.sets = []; st.active = -1; };
+  const choices = () => (st.mode === 'sets' ? st.sets : st.names);
+  function drawSuggest() {
+    const list = choices();
+    if (!list.length) { closeSuggest(); return; }
+    suggest.hidden = false;
+    fill(suggest, list.map((x, i) => h('li', {
+      role: 'option', class: i === st.active ? 'on' : '', 'aria-selected': String(i === st.active),
+      onmousedown: (e) => { e.preventDefault(); choose(x); },
+    }, st.mode === 'sets'
+      ? [x.icon ? h('img', { class: 'ct-set-icon', src: x.icon, alt: '' }) : null, h('span', { class: 'ct-set-name' }, x.name), h('span', { class: 'ct-dim small' }, ` ${x.code.toUpperCase()} · ${x.year} · ${x.count} cards`)]
+      : x)));
+  }
+  const choose = (x) => (st.mode === 'sets' ? openSet(x) : pickName(x));
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const text = input.value;
+    if (st.mode === 'cards' && (looksLikeSearch(text) || text.trim().length < 2)) { closeSuggest(); return; }
+    if (st.mode === 'sets' && !text.trim()) { closeSuggest(); return; }
+    timer = setTimeout(async () => {
+      const mine = ++ticket;
+      try {
+        if (st.mode === 'sets') st.sets = await findSets(text);
+        else st.names = (await cardNames(text)).slice(0, 12);
+        if (mine !== ticket) return;
+        st.active = choices().length ? 0 : -1;
+        drawSuggest();
+      } catch { /* offline: Enter still searches */ }
+    }, st.mode === 'sets' ? 120 : 200);
+  });
+  input.addEventListener('keydown', (e) => {
+    const list = choices();
+    if (e.key === 'ArrowDown' && list.length) { e.preventDefault(); st.active = (st.active + 1) % list.length; drawSuggest(); }
+    else if (e.key === 'ArrowUp' && list.length) { e.preventDefault(); st.active = (st.active - 1 + list.length) % list.length; drawSuggest(); }
+    else if (e.key === 'Escape') closeSuggest();
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!suggest.hidden && st.active >= 0) choose(list[st.active]);
+      else if (st.mode === 'sets') lookForSets(input.value);
+      else runSearch(input.value);
+    }
+  });
+  input.addEventListener('blur', () => setTimeout(closeSuggest, 150));
+
+  async function pickName(name) {
+    input.value = name;
+    closeSuggest();
+    st.set = null; st.view = 'pictures';
+    await load(`Every printing of ${name}`, async () => ({ cards: await printingsOf(name) }));
+  }
+  async function runSearch(text) {
+    const q = text.trim().replace(/^\?/, '');
+    if (!q) return;
+    closeSuggest();
+    st.set = null; st.view = 'pictures';
+    await load(`Scryfall: ${q}`, () => search(q));
+  }
+  async function lookForSets(text) {
+    const sets = await findSets(text, { extras: true }).catch(() => []);
+    if (sets.length === 1) { openSet(sets[0]); return; }
+    st.sets = sets; st.active = sets.length ? 0 : -1;
+    drawSuggest();
+    if (!sets.length) { st.title = `No set matches “${text.trim()}”`; st.results = []; st.set = null; draw(); }
+  }
+  async function openSet(set) {
+    input.value = set.name;
+    closeSuggest();
+    st.set = set; st.view = 'list'; st.filter = ''; st.rarities = new Set(); st.hideHave = false; st.hideVariants = false;
+    await load(`${set.name} (${set.code.toUpperCase()}) · ${set.year}`, () => setCards(set.code));
+  }
+  async function load(title, fetcher) {
+    const mine = ++ticket;
+    st.title = title; st.busy = true; st.results = []; st.picked = new Set(); st.note = ''; st.lastClick = -1;
+    draw();
+    try {
+      const { cards, total } = await fetcher();
+      if (mine !== ticket) return;
+      st.results = cards;
+      st.note = total > cards.length ? `Showing the first ${cards.length} of ${total.toLocaleString()}. Narrow the search to see the rest.` : '';
+      if (cards.length === 1) st.picked.add(cards[0].scryfallId);
+    } catch (err) {
+      st.note = `Couldn't reach Scryfall: ${err.message}`;
+    }
+    st.busy = false;
+    draw();
+  }
+
+  // ---- results ----
+  const inBinder = () => new Set(slotsIn(binder.id).map((s) => s.scryfallId));
+  function shownCards() {
+    const have = inBinder();
+    const q = st.filter.trim().toLowerCase();
+    return st.results.filter((c) => (!st.rarities.size || st.rarities.has(c.rarity))
+      && (!st.hideHave || !have.has(c.scryfallId))
+      && (!st.hideVariants || !c.variant)
+      && (!q || `${c.name} ${c.collectorNumber} ${c.typeLine} ${c.variant}`.toLowerCase().includes(q)));
+  }
+  function add(list) {
+    if (!list.length) return;
+    const where = place.value;
+    const added = addToBinder(binder.id, list, { owned: own.checked, finish: finish.value, place: where, start: startPos() });
+    st.picked = new Set();
+    const first = added[0].position;
+    const last = added.at(-1).position;
+    st.note = `Added ${added.length} card${added.length === 1 ? '' : 's'}${own.checked ? '' : ' (grey until you own them)'}: ${placeLabel(binder, first)}${added.length > 1 ? ` to ${placeLabel(binder, last).replace('Page', 'page')}` : ''}.`;
+    // The next batch carries on from here.
+    if (where === 'at' || where === 'insert') { const next = last + 1; pageIn.value = pageOf(binder, next); pocketIn.value = pocketOnPage(binder, next); }
+    drawPlace();
+    draw();
+  }
+  const priceOf = (c) => priceFor(c.prices, finish.value && c.finishes.includes(finish.value) ? finish.value : c.finishes[0]);
+  const toggle = (c, i, shift, shown) => {
+    if (shift && st.lastClick >= 0) {
+      const [a, b] = [Math.min(st.lastClick, i), Math.max(st.lastClick, i)];
+      const on = !st.picked.has(c.scryfallId);
+      shown.slice(a, b + 1).forEach((x) => (on ? st.picked.add(x.scryfallId) : st.picked.delete(x.scryfallId)));
+    } else if (st.picked.has(c.scryfallId)) st.picked.delete(c.scryfallId); else st.picked.add(c.scryfallId);
+    st.lastClick = i;
+    draw();
+  };
+
+  function draw() {
+    results.hidden = !st.title;
+    const have = inBinder();
+    const shown = shownCards();
+    const picked = st.results.filter((c) => st.picked.has(c.scryfallId));
+    const fresh = shown.filter((c) => !have.has(c.scryfallId));
+    const scroll = body.firstElementChild?.scrollTop ?? 0;
+
+    const rarityChips = st.set ? Object.entries(RARITIES).filter(([r]) => st.results.some((c) => c.rarity === r)).map(([r, letter]) => h('button', {
+      type: 'button', class: `ct-chip small${st.rarities.has(r) ? ' on' : ''}`, title: r,
+      onclick: () => { if (st.rarities.has(r)) st.rarities.delete(r); else st.rarities.add(r); draw(); },
+    }, `${letter} ${st.results.filter((c) => c.rarity === r).length}`)) : [];
+
+    fill(head,
+      h('div', { class: 'ct-find-title' },
+        st.set?.icon ? h('img', { class: 'ct-set-icon big', src: st.set.icon, alt: '' }) : null,
+        h('b', {}, st.title), st.busy ? ' — loading…' : ` — ${st.results.length} card${st.results.length === 1 ? '' : 's'}`),
+      h('div', { class: 'ct-row' },
+        h('button', { type: 'button', class: 'ct-btn gold small', disabled: !picked.length, onclick: () => add(st.results.filter((c) => st.picked.has(c.scryfallId))) }, picked.length ? `Add ${picked.length} ticked` : 'Tick cards to add'),
+        shown.length > 1 ? h('button', { type: 'button', class: 'ct-btn small', disabled: !fresh.length, onclick: () => {
+          if (fresh.length > 60 && !confirm(`Add all ${fresh.length} cards to ${binder.name}?`)) return;
+          add(fresh);
+        } }, `Add all ${fresh.length} shown`) : null,
+        h('button', { type: 'button', class: 'ct-link small', onclick: () => { st.title = ''; st.results = []; st.set = null; input.value = ''; draw(); input.focus(); } }, 'Close')),
+      st.results.length > 1 ? h('div', { class: 'ct-find-tools' },
+        h('input', { class: 'ct-input ct-find-filter', type: 'search', placeholder: 'Filter these: name, number, type…', value: st.filter, 'data-cell': `finder-filter-${binder.id}`,
+          oninput: (e) => { st.filter = e.target.value; const pos = e.target.selectionStart; draw(); const box = head.querySelector('.ct-find-filter'); box.focus(); box.setSelectionRange(pos, pos); } }),
+        ...rarityChips,
+        h('label', { class: 'ct-check small' }, h('input', { type: 'checkbox', checked: st.hideHave, onchange: (e) => { st.hideHave = e.target.checked; draw(); } }), 'Hide ones in this binder'),
+        st.results.some((c) => c.variant) ? h('label', { class: 'ct-check small' }, h('input', { type: 'checkbox', checked: st.hideVariants, onchange: (e) => { st.hideVariants = e.target.checked; draw(); } }), 'Hide special versions') : null,
+        h('button', { type: 'button', class: 'ct-link small', onclick: () => { shown.forEach((c) => st.picked.add(c.scryfallId)); draw(); } }, `Tick all ${shown.length}`),
+        h('button', { type: 'button', class: 'ct-link small', onclick: () => { st.picked.clear(); draw(); } }, 'Untick all'),
+        h('div', { class: 'ct-seg small ct-push', role: 'group', 'aria-label': 'Show as' },
+          h('button', { type: 'button', class: st.view === 'list' ? 'on' : '', onclick: () => { st.view = 'list'; draw(); } }, '☰ List'),
+          h('button', { type: 'button', class: st.view === 'pictures' ? 'on' : '', onclick: () => { st.view = 'pictures'; draw(); } }, '▦ Pictures'))) : null,
+      st.note ? h('p', { class: 'ct-find-note' }, st.note) : null);
+
+    if (st.busy) { fill(body, h('div', { class: 'ct-find-grid' }, Array.from({ length: 8 }, () => h('div', { class: 'ct-find-card loading' })))); return; }
+    if (!st.results.length) { fill(body, st.title ? h('p', { class: 'ct-dim' }, 'Nothing found.') : null); return; }
+    if (!shown.length) { fill(body, h('p', { class: 'ct-dim' }, 'Nothing matches those filters.')); return; }
+
+    if (st.view === 'list') {
+      fill(body, h('div', { class: 'ct-find-listwrap' }, h('table', { class: 'ct-find-list' },
+        h('thead', {}, h('tr', {}, h('th', {}), h('th', { class: 'ct-num' }, '#'), h('th', {}, 'Card'), h('th', {}, 'Cost'), h('th', { class: 'ct-find-type' }, 'Type'), h('th', {}, 'R'), h('th', {}, st.set ? 'Version' : 'Set'), h('th', { class: 'ct-num' }, 'Price'), h('th', {}))),
+        h('tbody', {}, ...shown.map((c, i) => {
+          const on = st.picked.has(c.scryfallId);
+          return h('tr', {
+            class: `${on ? 'on' : ''}${have.has(c.scryfallId) ? ' have' : ''}`, title: 'Click to tick, shift-click to tick a run, double-click to add just this one',
+            onclick: (e) => { if (e.target.tagName !== 'INPUT') toggle(c, i, e.shiftKey, shown); },
+            ondblclick: () => add([c]),
+          },
+          h('td', {}, h('input', { type: 'checkbox', checked: on, 'aria-label': `Tick ${c.name}`, onclick: (e) => { e.stopPropagation(); toggle(c, i, e.shiftKey, shown); } })),
+          h('td', { class: 'ct-num ct-dim' }, c.collectorNumber),
+          h('td', { class: 'ct-hover-card' }, h('span', { class: 'ct-name' }, c.name), c.imageUrl ? h('img', { class: 'ct-hover-img', 'data-src': c.imageUrl, alt: '', referrerPolicy: 'no-referrer' }) : null),
+          h('td', {}, h('span', { class: 'ct-mana' }, manaSymbols(c.manaCost))),
+          h('td', { class: 'ct-dim ct-find-type' }, c.typeLine),
+          h('td', { class: `ct-rarity ${c.rarity}` }, RARITIES[c.rarity] ?? ''),
+          h('td', { class: 'ct-dim' }, st.set ? c.variant : `${c.setCode.toUpperCase()} · ${c.releaseYear}`),
+          h('td', { class: 'ct-num' }, money(priceOf(c))),
+          h('td', {}, have.has(c.scryfallId) ? h('span', { class: 'ct-have-tag' }, 'In binder') : null));
+        })))));
+    } else {
+      fill(body, h('div', { class: 'ct-find-grid', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Cards found' }, shown.map((c, i) => {
+        const on = st.picked.has(c.scryfallId);
+        return h('button', {
+          type: 'button', role: 'option', 'aria-selected': String(on),
+          class: `ct-find-card${on ? ' on' : ''}${have.has(c.scryfallId) ? ' have' : ''}`,
+          title: `${c.name} · ${c.setName} #${c.collectorNumber} (${c.releaseYear})${c.variant ? ` · ${c.variant}` : ''}`,
+          onclick: (e) => toggle(c, i, e.shiftKey, shown),
+          ondblclick: () => add([c]),
+        },
+        h('img', { src: c.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }),
+        have.has(c.scryfallId) ? h('span', { class: 'ct-find-have' }, 'In binder') : null,
+        h('span', { class: 'ct-find-set' }, `${c.setCode.toUpperCase()} #${c.collectorNumber} · ${c.releaseYear}`),
+        h('span', { class: 'ct-find-name' }, st.title.startsWith('Every printing') ? c.setName : c.name),
+        c.variant ? h('span', { class: 'ct-find-variant' }, c.variant) : null,
+        h('span', { class: 'ct-find-price' }, money(priceOf(c))));
+      })));
+    }
+    if (body.firstElementChild) body.firstElementChild.scrollTop = scroll;
+  }
+  finish.addEventListener('change', draw);
+
+  // Clicking an empty pocket in the binder: add from there.
+  el.aimAt = (pos) => {
+    place.value = 'at';
+    pageIn.value = pageOf(binder, pos);
+    pocketIn.value = pocketOnPage(binder, pos);
+    drawPlace();
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    input.focus();
+    st.note = `Next cards go in from ${placeLabel(binder, pos)}.`;
+    if (st.title) draw(); else { results.hidden = true; placeNote.textContent = `(${placeLabel(binder, pos)})`; }
+  };
+  setMode('cards');
+  el.sync = () => { drawPlace(); if (st.title && !st.busy) draw(); };
+  drawPlace();
+  ctx.finders.set(binder.id, el);
+  return el;
+}

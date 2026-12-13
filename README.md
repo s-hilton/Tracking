@@ -2,11 +2,11 @@
 
 A personal dashboard that works like a desktop: tap an icon and the app opens in its own window.
 
-- **Computer:** windows can be dragged, resized, minimized, maximized and switched from the taskbar. The windows you had open come back when you reload.
-- **Phone:** you get a home screen of icons. Apps open full screen, and the bottom bar has **All apps**, **Home** and **Open apps** (switcher) buttons.
-- **Installable:** it's a Progressive Web App (PWA), so it can be added to a phone home screen or installed on a computer, opens without browser chrome and keeps working offline.
+- **Computer:** windows can be dragged, resized, minimized, maximized, and switched from the taskbar. The windows you had open come back when you reload.
+- **Phone:** you get a home screen of icons. Apps open full screen, and the bottom bar has **All apps**, **Home**, and **Open apps** (switcher) buttons.
+- **Installable:** it's a Progressive Web App (PWA), so it can be added to a phone home screen or installed on a computer, opens without browser chrome, and keeps working offline.
 
-**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
+**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, stale card prices, and unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
 
 ## Built-in apps
 
@@ -14,14 +14,15 @@ A personal dashboard that works like a desktop: tap an icon and the app opens in
 | --- | --- |
 | Notes | Write and keep notes |
 | Tasks | To-do list with filters |
-| Rolodex | Your contacts as a turning card file: reach-out reminders, iPhone import, export (.vcf / .csv), a corkboard of who knows whom and a map of where everyone lives |
+| Rolodex | Your contacts as a turning card file: reach-out reminders, iPhone import, export (.vcf / .csv), a corkboard of who knows whom, and a map of where everyone lives |
 | Calculator | Basic calculator (keyboard supported) |
-| Clock | Time, date and a stopwatch with laps |
+| Clock | Time, date, and a stopwatch with laps |
 | Settings | Theme, wallpaper, accent colour, web apps, install, reset |
 | LOIs *(Astra Retrieval folder)* | Astra Retrieval business development: companies, pipeline, LOIs, follow-ups, analytics |
-| Land Search *(Astra Retrieval folder)* | Go through every government in the country for ground-station sites: **Governments** (state → county → city/town/township drop-downs from the Census Bureau, plus tribal nations); **School districts** (every district in each state from the Census Bureau, with phone, office, enrollment and school counts from the NCES directory); each one gets its map/GIS data link, website, phone, current leadership (Wikidata), contacts, parcels of interest and notes, marked Interested / Maybe / Not interested; **Institutions** on a map (universities & colleges from IPEDS, museums and planetariums from OpenStreetMap + Wikidata) with the same interest tracking; a **Pipeline** of everything marked Interested (found → contacted → talking → agreement / declined) with an activity log and follow-ups a week out that land on the sticky note; **Coverage** notes what's connected and has a connection check |
+| Land Search *(Astra Retrieval folder)* | Go through every government in the country for ground-station sites: **Governments** (state → county → city/town/township drop-downs from the Census Bureau, plus tribal nations); **School districts** (every district in each state from the Census Bureau, with phone, office, enrollment, and school counts from the NCES directory); each one gets its map/GIS data link, website, phone, current leadership (Wikidata), contacts, parcels of interest, and notes, marked Interested / Maybe / Not interested; **Institutions** on a map (universities & colleges from IPEDS, museums and planetariums from OpenStreetMap + Wikidata) with the same interest tracking; a **Pipeline** of everything marked Interested (found → contacted → talking → agreement / declined) with an activity log and follow-ups a week out that land on the sticky note; **Coverage** notes what's connected and has a connection check |
 | Investors *(Astra Retrieval folder)* | Fundraising tracker: rounds, investors with contact info and people, stages (to contact → contacted → following up → meeting → due diligence → term sheet → committed / passed), why they passed, "keep in mind" firms carried into the next round, an investor-update list, Paste from spreadsheet (websites, emails, contact links) and Export to Excel |
-| Outreach *(Crew Orchard folder)* | Crew Orchard customer outreach: everyone you reach out to with name, position, company, industry, company size, location, email, phone, LinkedIn, website and how you found them; a searchable **Customers** list (filter by stage or industry), a **Pipeline** board (to contact → contacted → following up → replied → meeting / demo → trial / pilot → customer / not interested), a timeline per person ("Log contact"), follow-ups that land on the sticky note, **Import** from a spreadsheet (.xlsx with several sheets, or .csv: any sheet with a Company, Lab, University or Name column; each sheet's name becomes the industry, matching columns fill their fields, the rest goes to notes, duplicates are skipped) and Export CSV |
+| Outreach *(Crew Orchard folder)* | Crew Orchard customer outreach: everyone you reach out to with name, position, company, industry, company size, location, email, phone, LinkedIn, website, and how you found them; a searchable **Customers** list (filter by stage or industry), a **Pipeline** board (to contact → contacted → following up → replied → meeting / demo → trial / pilot → customer / not interested), a timeline per person ("Log contact"), follow-ups that land on the sticky note, **Import** from a spreadsheet (.xlsx with several sheets, or .csv: any sheet with a Company, Lab, University, or Name column; each sheet's name becomes the industry, matching columns fill their fields, the rest goes to notes, duplicates are skipped) and Export CSV |
+| Card Tracking | Magic cards kept in **binders** on the shelves of a lamp-lit card room drawn to look real (walnut shelves on iron brackets, damask wallpaper, leather binders, and a gilt-framed portrait of the dog under the picture lamp). Make, name, rename, recolour, and reorder binders (drag them along the shelves). Each binder mirrors a real one: pick its **pocket grid** (4, 9, 12, or 16-pocket, or any rows × columns) and **page count**, and whether page 1 sits on the right of the inside cover. Inside a binder, add cards with **Scryfall**: type a name and pick from every printing, run any Scryfall search (`e:dsk r:m`), or search for a **set** and tick which of its cards to add from a checklist (filter, rarity, hide special versions, hide ones you already have). Put new cards after the last card, in empty pockets, at a page and pocket, or insert there and push later cards along; clicking an empty pocket aims the next add at it. Cards you don't own yet show in **grey** and colour in once you own them. Each card keeps its exact printing, finish, copies (duplicates are flagged, including the same card in other binders), purchase price, market price (TCGplayer via Scryfall, or your own), grading (raw / sent to grade / graded with company and grade), signed, the deck it's in, on display, and notes. Flip through the binder spread by spread, or see all pages (drag cards between pockets to swap them, or set a card's page and pocket), or switch to a **spreadsheet**, for one binder or every binder at once: edit in the cells, sort by any column, filter, bulk-change selected rows, totals (value, paid, gain, cost to complete), and CSV download. A **Sales & trades ledger** (the green book on the shelf) records sales, trades, and buys: the cards that went out and came in, money either way, and fees and postage, with profit against what you paid, the trade balance in market value, and totals; saving a deal updates the binders (fewer copies, emptied pockets, incoming cards filling the wants they match). Deals still waiting on payment or cards go on the sticky note |
 
 **Web apps:** in Settings → Web apps you can add any website. It gets the site's own icon, and it opens inside a window. Some sites (Google, Facebook, banks, …) refuse to be shown inside other pages. For those, use the **Open in tab** button in the window's toolbar.
 
@@ -98,6 +99,12 @@ js/apps/land-search/         the Land Search app (inside Astra Retrieval): gover
                                 contacts, parcels of interest…), data.js,
                                 sources.js (Census TIGERweb + OpenStreetMap), contacts.js (Wikidata), config.js, geo.js
                                 ⇄ supabase/migrations/*_land_sites*.sql
+js/apps/card-tracking/        the Card Tracking app: card-tracking.js (entry), shelves.js (the room and its binders),
+                                binder.js (binder pages, the card editor), finder.js (adding cards from Scryfall),
+                                sheet.js (the spreadsheet), deals.js (the sales & trades ledger),
+                                scryfall.js (names, printings, searches, prices),
+                                textures.js (wood, wallpaper, leather, felt drawn as SVG), parts.js, data.js, config.js
+                                ⇄ supabase/migrations/*_card_binders.sql, *_card_deals.sql
 js/folder.js                  createFolder() helper used by folders
 js/todos.js                   the dashboard's to-do sticky note (gathers every app's todos())
 js/intents.js                 open an app at a particular record (used by the sticky note)
@@ -107,6 +114,19 @@ supabase/migrations/          database tables, applied by GitHub Actions
 ```
 
 Apps only depend on the shared helpers in `js/` (never on each other).
+
+## Card Tracking: prices and cards
+
+- **Card data and market prices** come from **Scryfall**, straight from the browser, no keys. Scryfall's prices are TCGplayer's market prices (TCGplayer's own API is closed to new developers). **↻ Prices** fetches today's price for every card; a sticky-note to-do appears when prices are more than a week old.
+- **Your own market price:** type over a card's market price (e.g. for a graded or signed card) and refreshes leave it alone; clear it to go back to TCGplayer's.
+- **Where cards go:** every card has a page and a pocket, counted like the real binder (pocket 1 is top-left, reading left to right). Gaps are kept, so empty pockets stay empty; **Close up empty pockets** in the binder's settings packs them together. If a binder holds more cards than its pages, the extra pages show as "doesn't fit".
+- **Adding a whole set:** switch the add box to **Sets**, pick the set, then tick cards (shift-click ticks a run, double-click adds one) and **Add ticked**.
+- **Sales, trades, and buys:** open the ledger (the green book on the shelf, or **📒 Sales & trades**), or click a card you own and choose **Sell or trade…**.
+  - *Sale:* profit = what it sold for − fees − postage − what you paid for the cards (cards with no purchase price count as $0 and are marked *).
+  - *Trade:* the **trade balance** compares market values (what you got vs what you gave, money included); **profit** compares what you got with what you paid for what you gave. Cards that come in keep their trade value as their purchase price.
+  - *Buy:* what you paid each becomes the card's purchase price.
+  - Saving a deal changes the binders once: outgoing cards lose copies, and the last copy empties its pocket (or stays grey as a want, if you choose). Incoming cards fill a grey want they match, or go after the last card in a binder you pick. While a deal is **waiting**, incoming cards stay grey and the deal sits on the sticky note; **Mark done** (or tick it on the note) colours them in. After that a deal's cards are fixed; prices, money, and status can still change.
+- **Adding many cards at once:** in a binder, type any Scryfall search (`e:mh3 r:m`, `t:dragon is:showcase`, `set:lea`) and press Enter, then **Add all**. Up to 700 cards per search.
 
 ## Adding your own app
 
@@ -185,7 +205,7 @@ return () => offIntent();
 ```
 
 Keep `todos()` fast and only include things that need doing now (due today or overdue), not everything in the app.
-When the data changes, fire `window.dispatchEvent(new Event('badges-changed'))` (e.g. in a `store.subscribe`) so the note and icon badges refresh. The Rolodex, LOIs, Investors, Land Search, Outreach and Tasks apps are working examples.
+When the data changes, fire `window.dispatchEvent(new Event('badges-changed'))` (e.g. in a `store.subscribe`) so the note and icon badges refresh. The Rolodex, LOIs, Investors, Land Search, Outreach, and Tasks apps are working examples.
 
 **Badges and reminders:** an app can add `badge: () => number` (a red count on its icon; folders show the total of their apps) and `reminder: () => 'message' | null` (shown as a pop-up once a day when the dashboard opens). The LOIs app uses both for companies needing a follow-up.
 
@@ -199,6 +219,6 @@ The code is plain web code, so you can wrap it without rewriting anything:
 
 - **[PWABuilder](https://www.pwabuilder.com/):** paste your deployed URL to generate Android (Play Store), Windows (Microsoft Store) and iOS packages.
 - **[Capacitor](https://capacitorjs.com/):** wraps the folder as native iOS/Android projects and gives you access to native APIs (notifications, files, camera).
-- **[Tauri](https://tauri.app/) / Electron:** desktop apps for Windows, macOS and Linux.
+- **[Tauri](https://tauri.app/) / Electron:** desktop apps for Windows, macOS, and Linux.
 
 To rename the dashboard, change "Stephen Dashboard" in `index.html` and `manifest.webmanifest`.
