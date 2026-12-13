@@ -43,7 +43,8 @@ export function binderView(ctx) {
         stat('Cards', `${t.owned} / ${t.cards}`),
         stat('Complete', `${t.pct}%`),
         stat('Value (owned)', money(t.value)),
-        stat('Paid', t.paidKnown ? money(t.paid) : '—'),
+        stat('Paid (with shipping)', t.paidKnown ? money(t.paid) : '—'),
+        stat('Shipping', money(t.shipping)),
         t.gain != null ? stat('Gain', signedMoney(t.gain), t.gain >= 0 ? 'up' : 'down') : null,
         stat('To complete', money(t.toComplete))),
       layout === 'sheet' ? sheet(ctx, list, { binder }) : pages(ctx, binder, list)));
@@ -279,6 +280,7 @@ export function editSlot(ctx, slot) {
       field('Finish', finishSel),
       field('Copies you own', h('input', { class: 'ct-input', type: 'number', min: 1, step: 1, value: d.copies, oninput: (e) => { d.copies = Number(e.target.value) || 1; } })),
       field('Purchase price (each)', num('purchasePrice', { placeholder: '0.00' })),
+      field('Shipping (each)', num('shippingEach', { placeholder: '0.00', title: 'This card\'s share of the postage on the order it came in, per copy. Logging a buy or trade fills it in; it\'s added to what the card cost you.' })),
       field('Market price', market),
       field('Grading', gradeBox, 'wide'),
       field('Deck it\'s in', h('div', {}, deckInput, h('datalist', { id: decks }, ...deckNames().map((n) => h('option', { value: n }))))),

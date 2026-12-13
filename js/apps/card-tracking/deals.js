@@ -62,6 +62,7 @@ export function ledgerView(ctx) {
         stat('Profit', signedMoney(t.profit), toneOf(t.profit)),
         stat('Trades', String(t.trades)),
         stat('Spent on buys', money(t.spent)),
+        stat('Shipping', money(t.shipping)),
         stat('Money in − out', signedMoney(t.net), toneOf(t.net)),
         t.waiting ? stat('Waiting', String(t.waiting), 'down') : null),
       h('div', { class: 'ct-toolbar' },
@@ -82,6 +83,7 @@ export function ledgerView(ctx) {
         h('span', {}, h('b', {}, t.cardsIn.toLocaleString()), ' cards in'),
         h('span', {}, 'Sold ', h('b', {}, money(t.sold))),
         h('span', {}, 'Profit ', h('b', { class: toneOf(t.profit) }, signedMoney(t.profit))),
+        h('span', {}, 'Shipping ', h('b', {}, money(t.shipping))),
         h('span', {}, 'Money in − out ', h('b', { class: toneOf(t.net) }, signedMoney(t.net)))) : null));
 }
 
@@ -182,7 +184,7 @@ export function editDeal(ctx, start = {}) {
       h('h4', {}, title),
       locked ? null : outPicker(),
       d.cardsOut.length ? h('table', { class: 'ct-deal-lines' },
-        h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Card'), h('th', { class: 'ct-num' }, 'Qty'), h('th', { class: 'ct-num' }, 'You paid (each)'),
+        h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Card'), h('th', { class: 'ct-num' }, 'Qty'), h('th', { class: 'ct-num', title: 'What each one cost you: the price you paid plus its share of shipping' }, 'Cost (each)'),
           h('th', { class: 'ct-num' }, 'Market (each)'), d.kind === 'sale' ? h('th', { class: 'ct-num' }, 'Sold for (each)') : null, h('th', {}))),
         h('tbody', {}, ...d.cardsOut.map((c) => {
           const slot = c.slotId ? slots.get(c.slotId) : null;
@@ -194,7 +196,7 @@ export function editDeal(ctx, start = {}) {
               class: 'ct-input ct-mini', type: 'number', min: 1, max: max ?? undefined, step: 1, value: c.qty, 'aria-label': `How many ${c.name}`,
               onchange: (e) => { c.qty = Math.max(1, Math.min(max ?? Infinity, Math.round(Number(e.target.value) || 1))); e.target.value = c.qty; drawSummary(); },
             }), max && max > 1 && !locked ? h('div', { class: 'ct-dim small' }, `of ${max}`) : null),
-            h('td', { class: 'ct-num' }, numIn(c, 'basis', { 'aria-label': `What you paid for ${c.name}` })),
+            h('td', { class: 'ct-num' }, numIn(c, 'basis', { 'aria-label': `What ${c.name} cost you` })),
             h('td', { class: 'ct-num' }, numIn(c, 'value', { 'aria-label': `Market price of ${c.name}` })),
             d.kind === 'sale' ? h('td', { class: 'ct-num' }, numIn(c, 'price', { 'aria-label': `What ${c.name} sold for` })) : null,
             h('td', {}, locked ? null : h('button', { type: 'button', class: 'ct-link', title: 'Take it off this deal', onclick: () => { d.cardsOut = d.cardsOut.filter((x) => x !== c); drawOut(); drawSummary(); } }, '✕')));
@@ -382,19 +384,21 @@ export function editDeal(ctx, start = {}) {
         line('Sold for', money(m.cashIn)),
         m.fees || m.shipping ? line('Less fees and postage', money(-(m.fees + m.shipping))) : null,
         line('You take home', money(m.cashIn - m.fees - m.shipping)),
-        line('You paid for these cards', money(m.outBasis)),
+        line('They cost you (with shipping)', money(m.outBasis)),
         line('Profit', signedMoney(m.profit), toneOf(m.profit)), unknown);
     } else if (d.kind === 'trade') {
       fill(summary,
         line('You gave (market value + money)', money(m.gave)),
         line('You got (trade value + money)', money(m.got)),
         line('Trade balance', signedMoney(m.balance), toneOf(m.balance)),
-        m.fees || m.shipping ? line('Fees and postage', money(-(m.fees + m.shipping))) : null,
+        m.fees || m.shipping - m.shipToCards ? line('Fees and postage', money(-(m.fees + m.shipping - m.shipToCards))) : null,
+        m.shipToCards ? line('Postage (added to the cost of the cards you got)', money(m.shipToCards)) : null,
         line('Profit against what you paid', signedMoney(m.profit), toneOf(m.profit)), unknown);
     } else {
       fill(summary,
         line('Cards', money(m.inValue)),
-        m.fees || m.shipping ? line('Fees and postage', money(m.fees + m.shipping)) : null,
+        m.fees ? line('Fees', money(m.fees)) : null,
+        m.shipping ? line('Postage (added to the cards\' cost)', money(m.shipping)) : null,
         line('You spent', money(m.spent)));
     }
   }
