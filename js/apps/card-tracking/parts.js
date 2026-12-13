@@ -1,11 +1,8 @@
-// Small shared pieces for Card Tracking's screens: panels, fields, card pictures.
+// Shared bits: panels, form fields, the card picture.
 import { h } from '../../ui.js';
-import { isShiny, GAMES } from './config.js';
-import { isGraded, gradeLabel } from './data.js';
-import { photoUrl } from './photos.js';
+import { isShiny } from './config.js';
 
-// A sheet that slides over the current screen. body can be a node or a function
-// of close. actions: { label, submit(close), remove?(close), extra? }.
+// A panel over the app (forms, details). Escape or a click outside closes it.
 export function panel(ctx, title, body, actions = null, { wide = false } = {}) {
   const overlay = h('div', { class: 'ct-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
   const close = () => { overlay.remove(); ctx.afterPanel?.(); };
@@ -24,7 +21,7 @@ export function panel(ctx, title, body, actions = null, { wide = false } = {}) {
     actions.extra ?? null,
     actions.remove ? h('button', { type: 'button', class: 'ct-btn danger ct-push', onclick: () => actions.remove(close) }, actions.removeLabel ?? 'Delete') : null) : null));
   ctx.host.append(overlay);
-  overlay.querySelector('input:not([type=hidden]), select, textarea')?.focus();
+  overlay.querySelector('input:not([type=hidden]):not([type=checkbox]), select, textarea')?.focus();
   return { overlay, close };
 }
 
@@ -32,33 +29,38 @@ export const field = (label, input, cls = '') => h('label', { class: `ct-field $
 
 export const options = (map, selected, { blank } = {}) => [
   blank != null ? h('option', { value: '', selected: !selected }, blank) : null,
-  ...Object.entries(map).map(([value, label]) => h('option', { value, selected: value === selected }, typeof label === 'string' ? label : label.label)),
+  ...Object.entries(map).map(([value, label]) => h('option', { value, selected: value === selected }, label)),
 ];
 
 export const link = (href, text) => (href ? h('a', { class: 'ct-a', href, target: '_blank', rel: 'noopener noreferrer' }, text) : null);
 
-// The card itself: your photo if you took one, else the printing's image, else a
-// blank card face with the name. Foils shimmer; graded cards sit in a slab.
-export function cardFace(item, { size = '' } = {}) {
-  const img = h('img', { class: 'ct-face-img', alt: item.name, loading: 'lazy', referrerPolicy: 'no-referrer' });
-  const blank = h('div', { class: 'ct-face-blank' }, h('span', {}, GAMES[item.game]?.icon ?? '🃏'), h('strong', {}, item.name || 'Card'));
-  const showBlank = () => { img.replaceWith(blank); };
-  img.addEventListener('error', showBlank);
-  if (item.photo) photoUrl(item.photo).then((url) => { if (url) img.src = url; else if (item.imageUrl) img.src = item.imageUrl; else showBlank(); });
-  else if (item.imageUrl) img.src = item.imageUrl;
-  else queueMicrotask(showBlank);
+// replaceChildren that skips null/false and flattens arrays (like h() does for children).
+export const fill = (el, ...kids) => el.replaceChildren(...kids.flat(2).filter((k) => k != null && k !== false));
 
-  const face = h('div', { class: `ct-face ${item.game}${isShiny(item.finish) ? ' shiny' : ''} ${size}` }, img);
-  if (!isGraded(item)) return h('div', { class: 'ct-sleeve' }, face);
-  return h('div', { class: 'ct-slab' },
+// The card: its picture in a sleeve, or in a slab when graded. Foils shimmer.
+// Cards you don't own yet are shown in grey (the .missing class).
+export function cardFace(slot) {
+  const img = h('img', { class: 'ct-face-img', alt: slot.name, loading: 'lazy', referrerPolicy: 'no-referrer', draggable: 'false' });
+  const blank = h('div', { class: 'ct-face-blank' }, h('strong', {}, slot.name || 'Card'));
+  img.addEventListener('error', () => img.replaceWith(blank));
+  if (slot.imageUrl) img.src = slot.imageUrl; else queueMicrotask(() => img.replaceWith(blank));
+
+  const face = h('div', { class: `ct-face${isShiny(slot.finish) && slot.owned ? ' shiny' : ''}` }, img);
+  const wrapCls = slot.owned ? '' : ' missing';
+  if (slot.grading !== 'graded' || !slot.owned) return h('div', { class: `ct-sleeve${wrapCls}` }, face);
+  return h('div', { class: `ct-slab${wrapCls}` },
     h('div', { class: 'ct-slab-label' },
-      h('span', { class: 'ct-slab-grader' }, item.grader),
-      h('span', { class: 'ct-slab-name' }, item.name),
-      h('span', { class: 'ct-slab-grade' }, item.grade || '?')),
+      h('span', { class: 'ct-slab-grader' }, slot.grader || '—'),
+      h('span', { class: 'ct-slab-name' }, slot.name),
+      h('span', { class: 'ct-slab-grade' }, slot.grade || '?')),
     face);
 }
 
-export { gradeLabel };
-
-// replaceChildren that skips null/false and flattens arrays (like h() does for children).
-export const fill = (el, ...kids) => el.replaceChildren(...kids.flat(2).filter((k) => k != null && k !== false));
+// "{2}{U}{R}" → little coloured pips.
+export function manaSymbols(cost) {
+  return (cost?.match(/\{[^}]+\}/g) ?? []).map((s) => {
+    const sym = s.slice(1, -1).toUpperCase();
+    const cls = /^[WUBRGC]$/.test(sym) ? sym.toLowerCase() : sym.includes('/') ? 'hybrid' : 'generic';
+    return h('i', { class: `ct-pip ${cls}`, title: s }, sym.length > 2 ? sym[0] : sym);
+  });
+}

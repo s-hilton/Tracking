@@ -6,7 +6,7 @@ A personal dashboard that works like a desktop: tap an icon and the app opens in
 - **Phone:** you get a home screen of icons. Apps open full screen, and the bottom bar has **All apps**, **Home** and **Open apps** (switcher) buttons.
 - **Installable:** it's a Progressive Web App (PWA), so it can be added to a phone home screen or installed on a computer, opens without browser chrome and keeps working offline.
 
-**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, wanted cards at your price and stale card prices, unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
+**To-do sticky note:** the dashboard has a sticky note that gathers what needs doing from every app: Rolodex follow-ups, LOI follow-up tasks and quiet companies, investor follow-ups and updates owed, Land Search follow-ups, stale card prices, unfinished Tasks. Tick an item to finish it, or tap it to jump straight to it in its app. Tap "To do" to fold the note away.
 
 ## Built-in apps
 
@@ -22,7 +22,7 @@ A personal dashboard that works like a desktop: tap an icon and the app opens in
 | Land Search *(Astra Retrieval folder)* | Go through every government in the country for ground-station sites: **Governments** (state → county → city/town/township drop-downs from the Census Bureau, plus tribal nations); **School districts** (every district in each state from the Census Bureau, with phone, office, enrollment and school counts from the NCES directory); each one gets its map/GIS data link, website, phone, current leadership (Wikidata), contacts, parcels of interest and notes, marked Interested / Maybe / Not interested; **Institutions** on a map (universities & colleges from IPEDS, museums and planetariums from OpenStreetMap + Wikidata) with the same interest tracking; a **Pipeline** of everything marked Interested (found → contacted → talking → agreement / declined) with an activity log and follow-ups a week out that land on the sticky note; **Coverage** notes what's connected and has a connection check |
 | Investors *(Astra Retrieval folder)* | Fundraising tracker: rounds, investors with contact info and people, stages (to contact → contacted → following up → meeting → due diligence → term sheet → committed / passed), why they passed, "keep in mind" firms carried into the next round, an investor-update list, Paste from spreadsheet (websites, emails, contact links) and Export to Excel |
 | Outreach *(Crew Orchard folder)* | Crew Orchard customer outreach: everyone you reach out to with name, position, company, industry, company size, location, email, phone, LinkedIn, website and how you found them; a searchable **Customers** list (filter by stage or industry), a **Pipeline** board (to contact → contacted → following up → replied → meeting / demo → trial / pilot → customer / not interested), a timeline per person ("Log contact"), follow-ups that land on the sticky note, **Import** from a spreadsheet (.xlsx with several sheets, or .csv: any sheet with a Company, Lab, University or Name column; each sheet's name becomes the industry, matching columns fill their fields, the rest goes to notes, duplicates are skipped) and Export CSV |
-| Card Tracking | Pokémon and Magic cards, kept in a lamp-lit card room drawn to look real (walnut shelves on iron brackets, damask wallpaper, a glass display cabinet with LED light, leather binders, plastic deck boxes, cardboard bulk boxes with marker labels). **The Collection** works like Moxfield's: a **quick-add box** (start typing a name and every printing shows up as pictures to pick from; choose finish / condition / language / count and which deck, binder or box it goes in, Enter; or type "4 Lightning Bolt (M10) 146 *F*"), four views (**Table** with inline +/− counts and **tradelist** counts, a compact **List**, **Cards** and **Binder** pages, in three card sizes), sort by price / name / set / mana value / rarity / date added and more in either direction, a **Filters** form that writes the keywords for you, **search keywords** (`t:creature c:ur s:mh3 r:m usd>5 is:foil in:"trade binder"` …), group by set / rarity / type / colour / finish / place, **bulk edit** (move, condition, language, finish, tradelist, proxy/alter, tags, delete), and **Import** (Moxfield CSV and other sites' CSVs or pasted lists, with a check-and-fix step and add-to or replace) / **Export** (Moxfield CSV, text). Every card keeps its exact printing, set, year, number, finish, parallel/variant, serial (/99), language, raw condition or grade (PSA / BGS / CGC / SGC / TAG + cert), proxy/alter, what you paid, your own value, tags, notes, a photo, and which deck, binder or bulk box each copy is in (click a card's Where to set it, fill a deck or binder from your collection, a **To sort** tray on the Bulk shelf for cards with no home yet). Prices from TCGplayer (market), Mana Pool and eBay (graded), totals for value, cost and gain. A **Wantlist** (cards at your price land on the sticky note) and a **Ledger** of buys, sells and trades with profit/loss. Shelves for **Decks** (divided by format), **Binders** and **Bulk** |
+| Card Tracking | Magic cards kept in **binders** on the shelves of a lamp-lit card room drawn to look real (walnut shelves on iron brackets, damask wallpaper, leather binders). Make, name, rename, recolour and reorder binders (drag them along the shelves). Inside a binder, add cards with **Scryfall**: type a name and pick from every printing, or run any Scryfall search (`e:dsk r:m`) and add the lot. Cards you don't own yet show in **grey** and colour in once you own them. Each card keeps its exact printing, finish, copies (duplicates are flagged, including the same card in other binders), purchase price, market price (TCGplayer via Scryfall, or your own), grading (raw / sent to grade / graded with company and grade), signed, the deck it's in, on display, and notes. Flip through binder pages (drag cards between pockets) or switch to a **spreadsheet**, for one binder or every binder at once: edit in the cells, sort by any column, filter, bulk-change selected rows, totals (value, paid, gain, cost to complete), and CSV download |
 
 **Web apps:** in Settings → Web apps you can add any website. It gets the site's own icon, and it opens inside a window. Some sites (Google, Facebook, banks, …) refuse to be shown inside other pages. For those, use the **Open in tab** button in the window's toolbar.
 
@@ -99,31 +99,26 @@ js/apps/land-search/         the Land Search app (inside Astra Retrieval): gover
                                 contacts, parcels of interest…), data.js,
                                 sources.js (Census TIGERweb + OpenStreetMap), contacts.js (Wikidata), config.js, geo.js
                                 ⇄ supabase/migrations/*_land_sites*.sql
-js/apps/card-tracking/        the Card Tracking app: card-tracking.js (entry), room.js (the room and its shelves),
-                                collection.js (collection / wantlist / ledger tabs, table, bulk edit, export),
-                                quickadd.js (Moxfield-style add box), query.js (search keywords), card-editor.js (one card),
-                                where.js (which deck / binder / box the copies are in, filling a place),
-                                ledger.js (buys, sells, trades), import.js (the importer) + formats.js (CSV/text in and out),
-                                textures.js (wood, wallpaper, leather, felt, cardboard drawn as SVG),
-                                sources.js (Scryfall, Pokémon TCG API, card-prices function), photos.js, data.js, config.js
-                                ⇄ supabase/migrations/*_card_tracking.sql, supabase/functions/card-prices (Mana Pool + eBay)
+js/apps/card-tracking/        the Card Tracking app: card-tracking.js (entry), shelves.js (the room and its binders),
+                                binder.js (binder pages, the card editor), finder.js (adding cards from Scryfall),
+                                sheet.js (the spreadsheet), scryfall.js (names, printings, searches, prices),
+                                textures.js (wood, wallpaper, leather, felt drawn as SVG), parts.js, data.js, config.js
+                                ⇄ supabase/migrations/*_card_binders.sql
 js/folder.js                  createFolder() helper used by folders
 js/todos.js                   the dashboard's to-do sticky note (gathers every app's todos())
 js/intents.js                 open an app at a particular record (used by the sticky note)
 
 supabase/migrations/          database tables, applied by GitHub Actions
-supabase/functions/           Edge Functions (server code), deployed by the same Action
-.github/workflows/supabase.yml   the Action that applies migrations and deploys functions
+.github/workflows/supabase.yml   the Action that applies them
 ```
 
 Apps only depend on the shared helpers in `js/` (never on each other).
 
-## Card Tracking: price sources
+## Card Tracking: prices and cards
 
-- **TCGplayer market prices** come through Scryfall (Magic) and the Pokémon TCG API (Pokémon), straight from the browser, no keys. (TCGplayer's own API is closed to new developers; these two publish TCGplayer's market prices.)
-- **Mana Pool** (Magic) and **eBay** (graded cards) go through the `card-prices` Edge Function, so you need to be signed in. eBay needs a developer keyset: create one at developer.ebay.com (Production → App ID and Cert ID), then add them in Supabase → Edge Functions → Secrets as `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`. eBay's numbers are the median of **active** fixed-price listings (eBay's sold-price API isn't open to most developers); every card also links to eBay's sold listings so you can check comps by hand and set **Your own value**.
-- Photos are stored in the private `card-photos` storage bucket when signed in.
-- **Importing from Moxfield:** Collection → Export → CSV on Moxfield, then Import in the Collection and drop the file in. The importer also reads ManaBox, Archidekt, Deckbox, TCGplayer app, Dragon Shield, Delver Lens and Collectr CSVs (it recognises their column names), and text lists. Moxfield has no public API, so importing straight from a Moxfield link isn't possible; the CSV carries everything.
+- **Card data and market prices** come from **Scryfall**, straight from the browser, no keys. Scryfall's prices are TCGplayer's market prices (TCGplayer's own API is closed to new developers). **↻ Prices** fetches today's price for every card; a sticky-note to-do appears when prices are more than a week old.
+- **Your own market price:** type over a card's market price (e.g. for a graded or signed card) and refreshes leave it alone; clear it to go back to TCGplayer's.
+- **Adding many cards at once:** in a binder, type any Scryfall search (`e:mh3 r:m`, `t:dragon is:showcase`, `set:lea`) and press Enter, then **Add all**. Up to 700 cards per search.
 
 ## Adding your own app
 

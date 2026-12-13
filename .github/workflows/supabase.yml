@@ -1,5 +1,4 @@
-# Applies the SQL files in supabase/migrations to your Supabase project,
-# and deploys the Edge Functions in supabase/functions.
+# Applies the SQL files in supabase/migrations to your Supabase project.
 #
 #  - Pull request touching supabase/: shows what WOULD be applied (dry run).
 #  - Push to main touching supabase/: applies new migrations for real (--yes: CI can't answer the prompt).
@@ -59,11 +58,3 @@ jobs:
       - name: Apply migrations
         if: steps.secrets.outputs.ready == 'true' && github.event_name != 'pull_request'
         run: supabase db push --remote --yes
-
-      - name: Deploy Edge Functions
-        if: steps.secrets.outputs.ready == 'true' && github.event_name != 'pull_request'
-        run: |
-          for dir in supabase/functions/*/; do
-            [ -f "$dir/index.ts" ] || continue
-            supabase functions deploy "$(basename "$dir")" --project-ref "$SUPABASE_PROJECT_ID" --use-api
-          done
