@@ -129,3 +129,41 @@ export async function refreshPrices(onProgress = () => {}) {
     running = false;
   }
 }
+
+// ---- Sets --------------------------------------------------------------------------
+// Every Magic set (name, code, year, size, icon). Fetched once a day and kept locally.
+const SET_TYPES_HIDDEN = new Set(['token', 'memorabilia', 'minigame', 'alchemy', 'treasure_chest', 'vanguard']);
+let setCache = null;
+export async function allSets() {
+  if (setCache) return setCache;
+  try {
+    const kept = JSON.parse(localStorage.getItem('webtop:cards:sets') ?? 'null');
+    if (kept && Date.now() - kept.at < 86400000) return (setCache = kept.sets);
+  } catch { /* fetch fresh */ }
+  const res = await call('/sets');
+  const sets = (res?.data ?? []).map((s) => ({
+    code: s.code, name: s.name, year: (s.released_at ?? '').slice(0, 4), released: s.released_at ?? '', count: s.card_count ?? 0,
+    type: s.set_type ?? '', icon: s.icon_svg_uri ?? '', digital: Boolean(s.digital), extra: SET_TYPES_HIDDEN.has(s.set_type), parent: s.parent_set_code ?? '',
+  }));
+  try { localStorage.setItem('webtop:cards:sets', JSON.stringify({ at: Date.now(), sets })); } catch { /* storage full: fine */ }
+  return (setCache = sets);
+}
+
+// Sets whose name or code matches what you typed, newest first (exact code first).
+export async function findSets(text, { extras = false } = {}) {
+  const q = text.trim().toLowerCase();
+  if (!q) return [];
+  const words = q.split(/\s+/);
+  return (await allSets())
+    .filter((s) => (extras || (!s.digital && !s.extra)) && (s.code === q || words.every((w) => s.name.toLowerCase().includes(w))))
+    .sort((a, b) => (b.code === q) - (a.code === q) || b.released.localeCompare(a.released))
+    .slice(0, 40);
+}
+
+// Every card in a set, in collector-number order.
+export async function setCards(code) {
+  const { cards, total } = await search(`e:${code}`, { maxPages: 12 });
+  const num = (c) => [parseInt(c.collectorNumber, 10) || 99999, c.collectorNumber];
+  cards.sort((a, b) => num(a)[0] - num(b)[0] || num(a)[1].localeCompare(num(b)[1]));
+  return { cards, total };
+}

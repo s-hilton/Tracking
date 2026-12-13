@@ -1,8 +1,8 @@
 // The room: shelves of binders. Make, name, rename and reorder binders here.
 // Drag a binder to a new spot (any shelf), or use Move left / right in its settings.
 import { h } from '../../ui.js';
-import { BINDER_COLORS, PER_SHELF, binderColor } from './config.js';
-import { allBinders, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder } from './data.js';
+import { BINDER_COLORS, PER_SHELF, GRIDS, binderColor } from './config.js';
+import { allBinders, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps } from './data.js';
 import { panel, field } from './parts.js';
 import { refreshButton } from './binder.js';
 
@@ -74,9 +74,11 @@ function binderSpine(ctx, binder, index) {
   return el;
 }
 
-// Make or edit a binder: name, colour, notes, its place on the shelf, delete.
+// Make or edit a binder: name, colour, its layout (pockets per page, pages, which side
+// page 1 is on), notes, its place on the shelf, delete.
 export function editBinder(ctx, existing = null) {
-  const draft = { name: '', color: '', notes: '', ...existing };
+  const draft = { name: '', color: '', notes: '', ...existing, ...(existing ? {} : { rows: 3, cols: 3, pages: 20, firstRight: true }) };
+  Object.assign(draft, (({ rows, cols, pages, firstRight }) => ({ rows, cols, pages, firstRight }))(gridOf(draft)));
   const name = h('input', { class: 'ct-input', value: draft.name, required: true, maxlength: 60, placeholder: 'e.g. Commander staples, Dominaria set, Trade binder', oninput: (e) => { draft.name = e.target.value; } });
   const swatches = h('div', { class: 'ct-swatches', role: 'radiogroup', 'aria-label': 'Colour' }, ...BINDER_COLORS.map((c) => h('button', {
     type: 'button', class: `ct-swatch${(draft.color || binderColor(draft)) === c ? ' on' : ''}`, style: `--c:${c}`, title: c, 'aria-label': `Colour ${c}`,
@@ -93,9 +95,47 @@ export function editBinder(ctx, existing = null) {
   const order = existing && list.length > 1 ? h('div', { class: 'ct-row' }, left, right, note) : null;
   const count = existing ? slotsIn(existing.id).length : 0;
 
+  // Layout: a preset or your own rows × columns, and the number of pages.
+  const layoutNote = h('p', { class: 'ct-dim small ct-layout-note' });
+  const preview = h('div', { class: 'ct-grid-preview', 'aria-hidden': 'true' });
+  const rowsIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: 8, value: draft.rows, 'aria-label': 'Rows', oninput: (e) => { draft.rows = Number(e.target.value) || 1; drawLayout(); } });
+  const colsIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: 8, value: draft.cols, 'aria-label': 'Columns', oninput: (e) => { draft.cols = Number(e.target.value) || 1; drawLayout(); } });
+  const pagesIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: 500, value: draft.pages, 'aria-label': 'Pages', oninput: (e) => { draft.pages = Number(e.target.value) || 1; drawLayout(); } });
+  const presets = h('div', { class: 'ct-presets' }, ...GRIDS.map(([r, c, label]) => h('button', {
+    type: 'button', class: 'ct-chip', 'data-grid': `${r}x${c}`,
+    onclick: () => { draft.rows = r; draft.cols = c; rowsIn.value = r; colsIn.value = c; drawLayout(); },
+  }, label)));
+  function drawLayout() {
+    const { rows, cols, per, pages } = gridOf(draft);
+    presets.querySelectorAll('.ct-chip').forEach((b) => b.classList.toggle('on', b.dataset.grid === `${rows}x${cols}`));
+    preview.style.setProperty('--rows', rows);
+    preview.style.setProperty('--cols', cols);
+    preview.replaceChildren(...Array.from({ length: per }, () => h('i')));
+    const last = existing ? lastPocket(existing.id) : -1;
+    const needs = Math.ceil((last + 1) / per);
+    layoutNote.textContent = `${per} pockets a page × ${pages} page${pages === 1 ? '' : 's'} = ${(per * pages).toLocaleString()} cards.`
+      + (needs > pages ? ` The cards already in it reach page ${needs}: the extra pages will show as “doesn't fit”.` : '');
+  }
+  drawLayout();
+  const layout = h('div', { class: 'ct-layout' },
+    presets,
+    h('div', { class: 'ct-row' },
+      preview,
+      h('label', { class: 'ct-check' }, rowsIn, ' rows'),
+      h('span', {}, '×'),
+      h('label', { class: 'ct-check' }, colsIn, ' columns'),
+      h('label', { class: 'ct-check' }, pagesIn, ' pages')),
+    h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: draft.firstRight, onchange: (e) => { draft.firstRight = e.target.checked; } }),
+      'Page 1 is on the right (the inside cover is on the left, like opening a real binder)'),
+    layoutNote,
+    existing && count ? h('div', { class: 'ct-row' },
+      h('button', { type: 'button', class: 'ct-btn small', onclick: (e) => { const n = closeGaps(existing.id); e.target.nextSibling.textContent = n ? `Moved ${n} card${n === 1 ? '' : 's'} up.` : 'No gaps to close.'; drawLayout(); } }, 'Close up empty pockets'),
+      h('span', { class: 'ct-dim small' })) : null);
+
   panel(ctx, existing ? 'Binder settings' : 'New binder', h('div', { class: 'ct-form' },
     field('Name', name, 'wide'),
     field('Colour', swatches, 'wide'),
+    field('Pages and pockets', layout, 'wide'),
     field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { draft.notes = e.target.value; } }, draft.notes), 'wide'),
     order ? field('Place on the shelf', order, 'wide') : null), {
     label: existing ? 'Save' : 'Make binder',

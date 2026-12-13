@@ -3,28 +3,20 @@
 // column heading to sort, filter with the box and the Show menu, select rows for
 // bulk changes, and download it as a CSV for Excel / Google Sheets.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, RARITIES, PER_PAGE } from './config.js';
+import { FINISHES, GRADING, GRADERS, RARITIES } from './config.js';
 import {
-  binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder,
-  duplicates, twinsOf, deckNames, priceFor,
+  binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
+  duplicates, twinsOf, deckNames, priceFor, pageOf, pocketOnPage, positionOf, gridOf,
 } from './data.js';
 import { refreshButton, editSlot } from './binder.js';
 
 const PAGE = 400;
 
 const gainOf = (s) => (s.owned && s.purchasePrice != null && s.marketPrice != null ? (s.marketPrice - s.purchasePrice) * s.copies : null);
-// Where each card sits (index in its binder) and the shelf order, worked out once per draw.
-let pockets = new Map();
+// The shelf order of the binders, worked out once per draw.
 let shelfOrder = new Map();
-function measure() {
-  pockets = new Map();
-  shelfOrder = new Map(allBinders().map((b, i) => [b.id, i]));
-  for (const b of allBinders()) slotsIn(b.id).forEach((s, i) => pockets.set(s.id, i));
-}
-const pocketOf = (s) => {
-  const i = pockets.get(s.id) ?? 0;
-  return { index: i, label: `${Math.floor(i / PER_PAGE) + 1}·${(i % PER_PAGE) + 1}` };
-};
+function measure() { shelfOrder = new Map(allBinders().map((b, i) => [b.id, i])); }
+const binderOf = (s) => binders.get(s.binderId);
 const binderName = (s) => binders.get(s.binderId)?.name ?? '';
 
 // Show menu: what each choice keeps.
@@ -45,8 +37,9 @@ const SHOW = {
 // Columns: [key, heading, sort value, numeric?]. Which ones show depends on the scope.
 const cmpText = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true });
 const COLUMNS = [
-  ['pocket', '#', (s) => pocketOf(s).index, true, 'binder'],
-  ['binder', 'Binder', (s) => (shelfOrder.get(s.binderId) ?? 0) * 1e6 + pocketOf(s).index, false, 'all'],
+  ['binder', 'Binder', (s) => (shelfOrder.get(s.binderId) ?? 0) * 1e7 + s.position, false, 'all'],
+  ['page', 'Page', (s) => (shelfOrder.get(s.binderId) ?? 0) * 1e7 + s.position, true],
+  ['pocket', 'Pocket', (s) => pocketOnPage(binderOf(s), s.position) * 1e7 + s.position, true],
   ['name', 'Card', (s) => s.name],
   ['set', 'Set', (s) => `${s.setCode} ${String(s.collectorNumber).padStart(5, '0')}`],
   ['year', 'Year', (s) => s.releaseYear],
@@ -161,7 +154,15 @@ function row(ctx, s, cols) {
     ...Object.entries(map).map(([k, v]) => h('option', { value: k, selected: k === value }, v)));
 
   const cell = {
-    pocket: () => h('td', { class: 'ct-num ct-dim', title: 'Page · pocket' }, pocketOf(s).label),
+    // Page and pocket: type a new one to move the card there (a card already there swaps with it).
+    page: () => h('td', {}, textCell('page', pageOf(binderOf(s), s.position), (v) => {
+      const page = Math.max(1, Math.round(Number(v) || 1));
+      placeSlot(s.id, s.binderId, positionOf(binderOf(s), page, pocketOnPage(binderOf(s), s.position)));
+    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: 'Page in the binder. Type a new page to move it.' })),
+    pocket: () => h('td', {}, textCell('pocket', pocketOnPage(binderOf(s), s.position), (v) => {
+      const pocket = Math.max(1, Math.min(gridOf(binderOf(s)).per, Math.round(Number(v) || 1)));
+      placeSlot(s.id, s.binderId, positionOf(binderOf(s), pageOf(binderOf(s), s.position), pocket));
+    }, { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow', title: `Pocket on the page, 1 to ${gridOf(binderOf(s)).per}, left to right, top to bottom` })),
     binder: () => h('td', {}, selectCell('binder', Object.fromEntries(allBinders().map((b) => [b.id, b.name])), s.binderId, (v) => moveToBinder(s.id, v))),
     name: () => h('td', { class: 'ct-sheet-name' },
       h('button', { class: `ct-hover-card ct-name-btn${s.owned ? '' : ' missing'}`, title: 'Open the card', onclick: () => editSlot(ctx, slots.get(s.id)) },
@@ -240,8 +241,7 @@ function downloadCsv(rows, binder) {
     'Purchase price', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
   const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = rows.map((s) => {
-    const p = pocketOf(s).index;
-    return [binderName(s), Math.floor(p / PER_PAGE) + 1, (p % PER_PAGE) + 1, s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
+    return [binderName(s), pageOf(binderOf(s), s.position), pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
       FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
       GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId].map(q).join(',');
   });

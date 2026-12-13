@@ -1,7 +1,8 @@
 // Data for Card Tracking: binders and the cards in them, synced to Supabase.
 //
 //   binders  the binders on the shelves, in your order (position)
-//   slots    one pocket each: an exact printing, whether you own it yet, copies,
+//            and their layout: rows × cols pockets a page, how many pages
+//   slots    one pocket each (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
 //            what you paid, market price, grading, signed, the deck it's in, on display
 import { createCollection } from '../../cloud.js';
 import { uid } from '../../storage.js';
@@ -34,6 +35,10 @@ function define(table, key, fields) {
 export const binders = define('card_binders', 'cards:binders', {
   name: ['name', 'text'],
   position: ['position', 'int'],
+  rows: ['rows', 'int'],
+  cols: ['cols', 'int'],
+  pages: ['pages', 'int'],
+  firstRight: ['first_right', 'bool'],
   color: ['color', 'text'],
   notes: ['notes', 'text'],
 });
@@ -89,7 +94,7 @@ export const allBinders = () => binders.all().sort((a, b) => a.position - b.posi
 export function saveBinder(record) {
   const existing = record.id ? binders.get(record.id) : null;
   const position = existing?.position ?? record.position ?? (Math.max(-1, ...binders.all().map((b) => b.position)) + 1);
-  const next = stamp({ name: '', color: '', notes: '', ...existing, ...record, position, id: record.id ?? uid() });
+  const next = stamp({ name: '', color: '', notes: '', rows: 3, cols: 3, pages: 20, firstRight: true, ...existing, ...record, position, id: record.id ?? uid() });
   binders.upsert(next);
   return next;
 }
@@ -109,12 +114,28 @@ export function removeBinder(id) {
   binders.remove(id);
 }
 
+// ---- Layout ----------------------------------------------------------------------
+// A binder's grid: rows × cols pockets on each page, and how many pages it has.
+export function gridOf(binder) {
+  const rows = Math.min(8, Math.max(1, binder?.rows || 3));
+  const cols = Math.min(8, Math.max(1, binder?.cols || 3));
+  return { rows, cols, per: rows * cols, pages: Math.max(1, binder?.pages || 20), firstRight: binder?.firstRight ?? true };
+}
+// Pocket number (from 0) ↔ page and pocket on that page (both from 1).
+export const pageOf = (binder, position) => Math.floor(position / gridOf(binder).per) + 1;
+export const pocketOnPage = (binder, position) => (position % gridOf(binder).per) + 1;
+export const positionOf = (binder, page, pocket) => (Math.max(1, page) - 1) * gridOf(binder).per + Math.max(1, Math.min(pocket, gridOf(binder).per)) - 1;
+export const placeLabel = (binder, position) => `Page ${pageOf(binder, position)}, pocket ${pocketOnPage(binder, position)}`;
+
 // ---- Cards in binders ------------------------------------------------------------
 export const slotsIn = (binderId) => slots.all().filter((s) => s.binderId === binderId).sort((a, b) => a.position - b.position || (a.created ?? 0) - (b.created ?? 0));
 export const allSlots = () => {
   const order = new Map(allBinders().map((b, i) => [b.id, i]));
   return slots.all().filter((s) => order.has(s.binderId)).sort((a, b) => order.get(a.binderId) - order.get(b.binderId) || a.position - b.position);
 };
+// Which card is in which pocket.
+export const pocketMap = (binderId) => new Map(slotsIn(binderId).map((s) => [s.position, s]));
+export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s) => s.position));
 
 export const blankSlot = (extra = {}) => ({
   binderId: '', position: 0, scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
@@ -127,10 +148,24 @@ export const blankSlot = (extra = {}) => ({
 // The market price of a printing in a finish, from the prices Scryfall gave us.
 export const priceFor = (prices, finish) => prices?.[finish] ?? null;
 
-// Add printings (drafts from scryfall.js) to the end of a binder.
-export function addToBinder(binderId, drafts, { owned = false, finish = '' } = {}) {
-  let pos = Math.max(-1, ...slotsIn(binderId).map((s) => s.position)) + 1;
+// Move every card at or after `from` along by `by` pockets (to open up a gap).
+function shiftFrom(binderId, from, by) {
+  const moved = slotsIn(binderId).filter((s) => s.position >= from).map((s) => stamp({ ...s, position: s.position + by }));
+  if (moved.length) slots.upsertMany(moved);
+}
+
+// Add printings (drafts from scryfall.js) to a binder. Where they go:
+//   'end'     after the last card (default)
+//   'empty'   the first empty pockets, from the front
+//   'at'      the first empty pockets from pocket `start` on
+//   'insert'  into pockets start, start+1 … pushing the cards there (and after) along
+export function addToBinder(binderId, drafts, { owned = false, finish = '', place = 'end', start = 0 } = {}) {
+  const taken = new Set(slotsIn(binderId).map((s) => s.position));
+  let pos = place === 'end' ? lastPocket(binderId) + 1 : place === 'empty' ? 0 : Math.max(0, start);
+  if (place === 'insert') { shiftFrom(binderId, pos, drafts.length); taken.clear(); }
   const added = drafts.map((d) => {
+    if (place !== 'insert') while (taken.has(pos)) pos += 1;
+    taken.add(pos);
     const f = finish && d.finishes?.includes(finish) ? finish : d.finishes?.[0] ?? 'nonfoil';
     return stamp(blankSlot({ ...d, id: uid(), binderId, position: pos++, owned, finish: f, marketPrice: priceFor(d.prices, f), pricesAt: Date.now() }));
   });
@@ -150,23 +185,41 @@ export function saveSlot(record) {
 export const saveSlots = (list) => slots.upsertMany(list.map((s) => stamp({ ...s })));
 export const removeSlot = (id) => slots.remove(id);
 
-// Move a card to another pocket in its binder (0 = first) and renumber.
-export function moveSlot(id, toIndex) {
+// Put a card in a pocket (any binder). If another card is there, they swap places.
+// Without a pocket it goes after the last card in that binder.
+export function placeSlot(id, binderId, position = null) {
   const slot = slots.get(id);
   if (!slot) return;
-  const list = slotsIn(slot.binderId);
-  const from = list.findIndex((s) => s.id === id);
-  const [moved] = list.splice(from, 1);
-  list.splice(Math.max(0, Math.min(toIndex, list.length)), 0, moved);
-  slots.upsertMany(list.map((s, i) => (s.position === i ? null : stamp({ ...s, position: i }))).filter(Boolean));
+  const pos = position ?? (binderId === slot.binderId ? slot.position : lastPocket(binderId) + 1);
+  if (binderId === slot.binderId && pos === slot.position) return;
+  const other = pocketMap(binderId).get(pos);
+  const changes = [stamp({ ...slot, binderId, position: pos })];
+  if (other && other.id !== id) {
+    // Same binder: the two cards swap pockets. From another binder: the cards from
+    // that pocket on move along one to make room.
+    if (binderId === slot.binderId) changes.push(stamp({ ...other, position: slot.position }));
+    else shiftFrom(binderId, pos, 1);
+  }
+  slots.upsertMany(changes);
 }
+export const moveToBinder = (id, binderId) => placeSlot(id, binderId);
 
-// Move a card to the end of another binder.
-export function moveToBinder(id, binderId) {
-  const slot = slots.get(id);
-  if (!slot || slot.binderId === binderId) return;
-  const pos = Math.max(-1, ...slotsIn(binderId).map((s) => s.position)) + 1;
-  slots.upsert(stamp({ ...slot, binderId, position: pos }));
+// Close up the empty pockets in a binder (cards keep their order).
+export function closeGaps(binderId) {
+  const moved = slotsIn(binderId).map((s, i) => (s.position === i ? null : stamp({ ...s, position: i }))).filter(Boolean);
+  if (moved.length) slots.upsertMany(moved);
+  return moved.length;
+}
+// Open (by > 0) or close (by < 0) empty pockets at a pocket.
+export function shiftPockets(binderId, from, by) {
+  if (by < 0) {
+    const map = pocketMap(binderId);
+    for (let p = from; p < from - by; p += 1) if (map.has(p)) return false; // only empty pockets can be closed
+    shiftFrom(binderId, from - by, by);
+    return true;
+  }
+  shiftFrom(binderId, from, by);
+  return true;
 }
 
 // ---- Duplicates, decks, totals ----------------------------------------------------

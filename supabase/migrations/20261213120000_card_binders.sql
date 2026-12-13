@@ -1,12 +1,18 @@
 -- Card Tracking app (js/apps/card-tracking): Magic cards kept in binders.
 -- Every row is private to the signed-in user.
 
--- Binders on the shelves, in the order you put them.
+-- Binders on the shelves, in the order you put them, laid out like the real thing:
+-- a grid of rows × cols pockets per page, a number of pages, and whether page 1 sits
+-- on the right (as when you open a real binder) or the left.
 create table if not exists public.card_binders (
   user_id    uuid        not null default auth.uid() references auth.users (id) on delete cascade,
   id         text        not null,
   name       text        not null default '',
   position   integer     not null default 0,
+  rows        integer     not null default 3,
+  cols        integer     not null default 3,
+  pages       integer     not null default 20,
+  first_right boolean     not null default true,
   color      text        not null default '',
   notes      text        not null default '',
   created_at timestamptz not null default now(),
@@ -21,8 +27,9 @@ create policy "Users manage their own binders"
   with check ((select auth.uid()) = user_id);
 grant select, insert, update, delete on public.card_binders to authenticated;
 
--- Pockets in a binder: one exact printing each. owned = false means you're still
--- looking for it (shown in grey); copies above 1 are duplicates.
+-- Pockets in a binder: one exact printing each. position is the pocket number in the
+-- binder counted from 0 (page = position / (rows × cols)); pockets can be left empty.
+-- owned = false means you're still looking for it (shown in grey); copies above 1 are duplicates.
 create table if not exists public.card_slots (
   user_id    uuid        not null default auth.uid() references auth.users (id) on delete cascade,
   id         text        not null,

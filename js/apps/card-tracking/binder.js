@@ -1,11 +1,13 @@
 // Inside a binder: add cards with Scryfall, flip through the pages, or see it as a spreadsheet.
-// Cards you don't own yet are grey; they colour in once you own them.
-// Drag a card to another pocket to reorder; click a card to edit it.
+// The pages are laid out like the real binder (its rows × columns, its number of pages,
+// page 1 on the right or left). Cards you don't own yet are grey; they colour in once
+// you own them. Drag a card onto another pocket to swap them, or into an empty pocket;
+// click an empty pocket to add cards from there; click a card to edit it.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, PER_PAGE, binderColor } from './config.js';
+import { FINISHES, GRADING, GRADERS, binderColor } from './config.js';
 import {
-  binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, moveSlot, moveToBinder,
-  duplicates, twinsOf, deckNames, priceFor,
+  binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
+  duplicates, twinsOf, deckNames, priceFor, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
@@ -67,37 +69,93 @@ export function refreshButton(ctx) {
 }
 
 // ---- Pages -------------------------------------------------------------------------
-function pages(ctx, binder, list) {
-  if (!list.length) {
-    return h('div', { class: 'ct-empty' },
-      h('p', {}, 'This binder is empty.'),
-      h('p', { class: 'ct-dim' }, 'Type a card name in the box above, or a Scryfall search like “e:dsk r:m” to fill it with a whole set\'s mythics.'));
-  }
-  const sheets = [];
-  const count = Math.max(PER_PAGE, Math.ceil(list.length / PER_PAGE) * PER_PAGE);
-  for (let i = 0; i < count; i += PER_PAGE) sheets.push(Array.from({ length: PER_PAGE }, (_, k) => list[i + k] ?? null));
-  const spreads = [];
-  for (let i = 0; i < sheets.length; i += 2) spreads.push(sheets.slice(i, i + 2));
+const POCKET_WIDTH = { 1: 230, 2: 175, 3: 140, 4: 112, 5: 94, 6: 80, 7: 70, 8: 62 };
 
-  return h('div', { class: 'ct-binder' },
-    h('p', { class: 'ct-dim small ct-binder-tip' }, 'Grey = still looking for it. Click a card to edit it, drag it to another pocket to move it.'),
-    ...spreads.map((spread, s) => h('div', { class: 'ct-spread' },
-      ...spread.map((page, p) => h('div', { class: 'ct-page' },
-        ...page.map((slot, k) => pocket(ctx, slot, (s * 2 + p) * PER_PAGE + k)),
-        h('span', { class: 'ct-page-no' }, `Page ${s * 2 + p + 1}`))))));
+function pages(ctx, binder, list) {
+  const { state } = ctx;
+  const g = gridOf(binder);
+  const map = pocketMap(binder.id);
+  const totalPages = Math.max(g.pages, Math.ceil((lastPocket(binder.id) + 1) / g.per));
+  // How the pages lie when the binder is open: [left, right]; 0 = the inside of a cover.
+  const spreads = [];
+  let p = 1;
+  if (g.firstRight) { spreads.push([0, 1]); p = 2; }
+  for (; p <= totalPages; p += 2) spreads.push([p, p + 1 <= totalPages ? p + 1 : 0]);
+  state.spreads ??= {};
+  const all = state.pageMode === 'all';
+  const at = Math.min(state.spreads[binder.id] ?? 0, spreads.length - 1);
+  const go = (i) => { state.spreads[binder.id] = Math.max(0, Math.min(i, spreads.length - 1)); ctx.refresh(); };
+  const spreadOfPage = (page) => spreads.findIndex((sp) => sp.includes(page));
+  const filled = (page) => { let n = 0; for (let k = 0; k < g.per; k += 1) if (map.has((page - 1) * g.per + k)) n += 1; return n; };
+  const label = ([l, r]) => [l, r].filter(Boolean).join('–');
+
+  // Hovering a dragged card over ‹ or › turns the page.
+  const flipOnDrag = (d) => {
+    let timer = 0;
+    return {
+      ondragenter: (e) => { if (e.dataTransfer.types.includes('text/x-slot')) timer = setTimeout(() => go(at + d), 450); },
+      ondragover: (e) => { if (e.dataTransfer.types.includes('text/x-slot')) e.preventDefault(); },
+      ondragleave: () => clearTimeout(timer),
+      ondrop: () => clearTimeout(timer),
+    };
+  };
+  const pageJump = h('input', {
+    class: 'ct-input ct-mini', type: 'number', min: 1, max: totalPages, placeholder: 'Page', 'aria-label': 'Go to page',
+    onkeydown: (e) => { if (e.key === 'Enter') { const i = spreadOfPage(Number(e.target.value)); if (i >= 0) go(i); } },
+  });
+  const nav = h('div', { class: 'ct-pagenav' },
+    all ? h('span', { class: 'ct-dim' }, `${totalPages} page${totalPages === 1 ? "" : "s"} · ${g.rows} × ${g.cols} pockets`) : [
+      h('button', { class: 'ct-btn', disabled: at <= 0, title: 'Previous pages', onclick: () => go(at - 1), ...flipOnDrag(-1) }, '‹'),
+      h('strong', { class: 'ct-pagenav-label' }, `${spreads[at].filter(Boolean).length > 1 ? 'Pages' : 'Page'} ${label(spreads[at])} of ${totalPages}`),
+      h('button', { class: 'ct-btn', disabled: at >= spreads.length - 1, title: 'Next pages', onclick: () => go(at + 1), ...flipOnDrag(1) }, '›'),
+      pageJump],
+    h('div', { class: 'ct-seg small ct-push', role: 'group', 'aria-label': 'Pages' },
+      h('button', { class: all ? '' : 'on', onclick: () => { state.pageMode = 'flip'; ctx.refresh(); } }, 'Open binder'),
+      h('button', { class: all ? 'on' : '', onclick: () => { state.pageMode = 'all'; ctx.refresh(); } }, 'All pages')),
+    h('button', { class: 'ct-link small', onclick: () => editBinder(ctx, binder) }, `${g.rows}×${g.cols}, ${g.pages} page${g.pages === 1 ? "" : "s"}: change`));
+
+  // Little page tabs: how full each page is; click to open there.
+  const tabs = all ? null : h('div', { class: 'ct-pagetabs', role: 'tablist', 'aria-label': 'Pages' }, ...spreads.map((sp, i) => h('button', {
+    class: `ct-pagetab${i === at ? ' on' : ''}`, role: 'tab', 'aria-selected': String(i === at), title: `Pages ${label(sp)}`,
+    onclick: () => go(i), ...(i === at ? {} : { ondragenter: (e) => { if (e.dataTransfer.types.includes('text/x-slot')) setTimeout(() => go(i), 450); }, ondragover: (e) => e.preventDefault() }),
+  }, ...sp.filter(Boolean).map((page) => h('i', { class: page > g.pages ? 'extra' : '', style: `--fill:${Math.round((filled(page) / g.per) * 100)}%` })))));
+
+  const side = (page) => {
+    if (!page) return h('div', { class: 'ct-cover' }, h('span', {}, binder.name));
+    return h('div', { class: `ct-page${page > g.pages ? ' extra' : ''}` },
+      ...Array.from({ length: g.per }, (_, k) => pocket(ctx, binder, map.get((page - 1) * g.per + k) ?? null, (page - 1) * g.per + k)),
+      h('span', { class: 'ct-page-no' }, page > g.pages ? `Page ${page} · doesn't fit: add pages in settings` : `Page ${page}`));
+  };
+  const spreadEl = (sp) => h('div', { class: 'ct-spread' }, side(sp[0]), side(sp[1]));
+
+  return h('div', { class: 'ct-binder', style: `--cols:${g.cols};--pocket:${POCKET_WIDTH[Math.max(g.cols, g.rows)] ?? 62}px` },
+    nav,
+    tabs,
+    h('p', { class: 'ct-dim small ct-binder-tip' }, list.length
+      ? 'Grey = still looking for it. Click a card to edit it. Drag a card onto another to swap them, or into an empty pocket. Click an empty pocket to add cards there.'
+      : 'This binder is empty. Click any pocket to start adding cards there, or use the box above.'),
+    ...(all ? spreads : [spreads[at]]).map(spreadEl));
 }
 
-function pocket(ctx, slot, index) {
+function pocket(ctx, binder, slot, pos) {
+  const where = placeLabel(binder, pos);
   const drop = {
     ondragover: (e) => { if (e.dataTransfer.types.includes('text/x-slot')) { e.preventDefault(); e.currentTarget.classList.add('drop'); } },
     ondragleave: (e) => e.currentTarget.classList.remove('drop'),
     ondrop: (e) => {
       e.currentTarget.classList.remove('drop');
       const id = e.dataTransfer.getData('text/x-slot');
-      if (id && id !== slot?.id) { e.preventDefault(); moveSlot(id, index); }
+      if (id && id !== slot?.id) { e.preventDefault(); placeSlot(id, binder.id, pos); }
     },
   };
-  if (!slot) return h('div', { class: 'ct-pocket empty', ...drop });
+  if (!slot) {
+    const target = ctx.finders?.get(binder.id)?.target === pos;
+    return h('button', {
+      type: 'button', class: `ct-pocket empty${target ? ' target' : ''}`, 'data-pos': pos, title: `${where}: empty. Click to add cards from here.`, 'aria-label': `${where}, empty`,
+      onclick: () => ctx.finders?.get(binder.id)?.aimAt(pos),
+      ...drop,
+    }, h('span', { class: 'ct-pocket-no' }, String(pocketOnPage(binder, pos))));
+  }
 
   const dupes = duplicates(slot);
   const badges = [
@@ -109,8 +167,8 @@ function pocket(ctx, slot, index) {
   ].filter(Boolean);
 
   return h('div', {
-    class: `ct-pocket${slot.owned ? '' : ' missing'}`, tabindex: 0, role: 'button', draggable: 'true',
-    title: `${slot.name} · ${slot.setName} #${slot.collectorNumber} · ${FINISHES[slot.finish] ?? slot.finish}${slot.owned ? '' : ' · looking for it'} · ${money(slot.marketPrice)}`,
+    class: `ct-pocket${slot.owned ? '' : ' missing'}`, 'data-pos': pos, tabindex: 0, role: 'button', draggable: 'true',
+    title: `${where} · ${slot.name} · ${slot.setName} #${slot.collectorNumber} · ${FINISHES[slot.finish] ?? slot.finish}${slot.owned ? '' : ' · looking for it'} · ${money(slot.marketPrice)}`,
     onclick: () => editSlot(ctx, slots.get(slot.id)),
     onkeydown: (e) => { if (e.key === 'Enter') editSlot(ctx, slots.get(slot.id)); },
     ondragstart: (e) => { e.dataTransfer.setData('text/x-slot', slot.id); e.dataTransfer.effectAllowed = 'move'; e.currentTarget.classList.add('dragging'); },
@@ -156,13 +214,32 @@ export function editSlot(ctx, slot) {
   const deckInput = text('deck', { placeholder: 'Not in a deck', 'aria-label': 'Deck' });
   deckInput.setAttribute('list', decks);
 
+  // Exactly where it goes: binder, page, pocket. If another card is in that pocket they swap.
   const others = allBinders();
-  const index = slotsIn(slot.binderId).findIndex((s) => s.id === slot.id);
+  const here = binders.get(slot.binderId);
+  let toBinder = here;
+  const pageIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, value: pageOf(here, slot.position), 'aria-label': 'Page' });
+  const pocketIn = h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, max: gridOf(here).per, value: pocketOnPage(here, slot.position), 'aria-label': 'Pocket' });
+  const whereNote = h('span', { class: 'ct-dim small' });
+  const drawWhere = () => {
+    const pos = positionOf(toBinder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
+    const other = pocketMap(toBinder.id).get(pos);
+    const g = gridOf(toBinder);
+    whereNote.textContent = `(${g.rows}×${g.cols} pockets a page${other && other.id !== slot.id ? `; ${other.name} is there now: ${toBinder.id === slot.binderId ? 'they will swap' : 'it moves along one'}` : ''})`;
+  };
+  pageIn.addEventListener('input', drawWhere);
+  pocketIn.addEventListener('input', drawWhere);
+  drawWhere();
   const where = h('div', { class: 'ct-row' },
-    h('select', { class: 'ct-input ct-mini', 'aria-label': 'Binder', onchange: (e) => { d.binderId = e.target.value; } }, ...others.map((b) => h('option', { value: b.id, selected: b.id === slot.binderId }, b.name))),
-    h('span', { class: 'ct-dim small' }, 'pocket'),
-    h('input', { class: 'ct-input ct-mini', type: 'number', min: 1, value: index + 1, 'aria-label': 'Pocket number', oninput: (e) => { d.pocket = Number(e.target.value); } }),
-    h('span', { class: 'ct-dim small' }, `(page ${Math.floor(index / PER_PAGE) + 1})`));
+    h('select', { class: 'ct-input ct-mini', 'aria-label': 'Binder', onchange: (e) => {
+      toBinder = binders.get(e.target.value);
+      const next = toBinder.id === slot.binderId ? slot.position : lastPocket(toBinder.id) + 1;
+      pageIn.value = pageOf(toBinder, next); pocketIn.value = pocketOnPage(toBinder, next); pocketIn.max = gridOf(toBinder).per;
+      drawWhere();
+    } }, ...others.map((b) => h('option', { value: b.id, selected: b.id === slot.binderId }, b.name))),
+    h('span', { class: 'ct-dim small' }, 'page'), pageIn,
+    h('span', { class: 'ct-dim small' }, 'pocket'), pocketIn,
+    whereNote);
 
   // Pick a different printing of the same card.
   const printBox = h('div', { class: 'ct-print-pick', hidden: true });
@@ -209,11 +286,9 @@ export function editSlot(ctx, slot) {
       field('Binder and pocket', where, 'wide'),
       field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { d.notes = e.target.value; } }, d.notes), 'wide'))), {
     submit(close) {
-      const { pocket: pocketNo, ...rest } = d;
-      const moved = rest.binderId !== slot.binderId;
-      saveSlot({ ...rest, binderId: slot.binderId });
-      if (moved) moveToBinder(slot.id, rest.binderId);
-      else if (pocketNo && pocketNo - 1 !== index) moveSlot(slot.id, pocketNo - 1);
+      saveSlot({ ...d, binderId: slot.binderId, position: slot.position });
+      const pos = positionOf(toBinder, Number(pageIn.value) || 1, Number(pocketIn.value) || 1);
+      if (toBinder.id !== slot.binderId || pos !== slot.position) placeSlot(slot.id, toBinder.id, pos);
       close();
     },
     remove(close) {
