@@ -1,12 +1,13 @@
 // Supabase backend: client, sign-in, and offline-first synced collections.
 // If js/config.js is empty everything still works, just stored on this device only.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { load, save, remove } from './storage.js';
+import { load, save, remove, bigLoad, bigSave, bigRemove } from './storage.js';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/+esm';
 
 let clientPromise = null;
 let user = null;
+let lastUserId = null; // the account last signed in here (kept after a sign-out, for unsynced changes)
 let status = { state: 'local', message: '' }; // local | signed-out | syncing | synced | error
 
 export const isConfigured = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
@@ -33,6 +34,9 @@ export function getClient() {
   return clientPromise;
 }
 
+// Saving on this device failed (browser storage full): say so instead of failing silently.
+window.addEventListener('storage-full', () => setStatus('error', 'This device is out of storage space, so some changes may not be kept here. They still upload while you\'re signed in.'));
+
 // Resolves once we know whether someone is signed in (immediately if Supabase isn't configured).
 let markAuthReady;
 const authReady = new Promise((resolve) => { markAuthReady = resolve; });
@@ -53,6 +57,7 @@ export async function initCloud() {
     const next = session?.user ?? null;
     if (next?.id !== user?.id) {
       user = next;
+      if (user) lastUserId = user.id;
       setStatus(user ? 'synced' : 'signed-out');
       window.dispatchEvent(new Event('auth-changed'));
     }
@@ -103,7 +108,7 @@ export async function signOut() {
 }
 
 // ---- Synced collections -------------------------------------------------------
-// A list of records kept in localStorage (so it works offline and loads instantly)
+// A list of records kept on this device (so it works offline and loads instantly)
 // and mirrored to a Supabase table while signed in. Every table follows the same
 // shape: primary key (user_id, id), plus whatever columns the app needs.
 //
@@ -112,23 +117,82 @@ export async function signOut() {
 //     toRow: (note) => ({ id, title, ... }),   // JS object  -> table row
 //     fromRow: (row) => ({ id, title, ... }),  // table row -> JS object
 //     order: { column: 'updated_at', ascending: false },
+//     big: true,  // optional: keep the device copy in IndexedDB (for thousands of records)
 //   });
 //
 // Local changes are queued in an "outbox" and pushed when online + signed in.
-export function createCollection({ table, key, fallback = [], toRow, fromRow, order }) {
+// Safety rules (nothing you've made is ever dropped):
+//   - every row is downloaded, page by page (Supabase sends at most 1,000 at a time)
+//   - an outbox entry is only cleared once that record has actually been uploaded
+//   - signing out keeps changes that haven't uploaded yet (for that account), and
+//     uploads them when it signs in here again
+//   - several open tabs keep each other up to date instead of overwriting each other
+const PAGE_ROWS = 1000;
+const UPLOAD_BATCH = 500;
+const DELETE_BATCH = 100;
+
+export function createCollection({ table, key, fallback = [], toRow, fromRow, order, big = false }) {
   const outboxKey = `${key}:outbox`;
-  const saved = load(key, null);
-  let fromFallback = saved == null; // still showing the built-in starter data, untouched
-  let items = saved ?? fallback;
+  const stashKey = (id) => `${key}:unsynced:${id}`;
+  const legacy = load(key, null); // big collections used to live in localStorage
+  let fromFallback = legacy == null; // still showing the built-in starter data, untouched
+  let items = legacy ?? fallback;
   let outbox = load(outboxKey, {}); // id -> { op: 'upsert' | 'delete', v }
-  let version = 0;
+  let version = Math.max(0, ...Object.values(outbox).map((e) => e.v || 0));
   let flushTimer = null;
   let retryTimer = null;
+  let writeTimer = null;
   let syncing = null;
   const listeners = new Set();
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`webtop:${key}`) : null;
 
-  const persist = () => { save(key, items); fromFallback = false; };
+  // Big collections: read the device copy from IndexedDB (moving it out of localStorage
+  // the first time). Everything that touches the cloud waits for this.
+  const ready = !big ? Promise.resolve() : (async () => {
+    const stored = await bigLoad(key, null);
+    if (stored != null) { items = stored; fromFallback = false; } else if (legacy != null) {
+      if (await bigSave(key, legacy)) remove(key);
+    }
+    emit();
+  })();
+
   const emit = () => listeners.forEach((fn) => fn(items));
+  const announce = () => channel?.postMessage('changed');
+
+  // Save the device copy. Big collections write to IndexedDB a moment later (one write
+  // for a burst of changes).
+  function persist() {
+    fromFallback = false;
+    if (!big) { if (save(key, items)) announce(); return; }
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(writeNow, 150);
+  }
+  async function writeNow() {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+    if (await bigSave(key, items)) announce();
+  }
+
+  // The outbox is shared by every tab: merge in entries another tab added before saving.
+  function saveOutbox(cleared = new Set()) {
+    const stored = load(outboxKey, {});
+    for (const [id, entry] of Object.entries(stored)) if (!(id in outbox) && !cleared.has(id)) outbox[id] = entry;
+    save(outboxKey, outbox);
+  }
+
+  // Another tab changed the data: pick up its copy.
+  channel?.addEventListener('message', async () => {
+    outbox = { ...load(outboxKey, {}), ...outbox };
+    const fresh = big ? await bigLoad(key, null) : load(key, null);
+    if (fresh == null) return;
+    // Take the other tab's copy, plus anything queued here that it doesn't have yet,
+    // so a record waiting to upload is never dropped.
+    const there = new Set(fresh.map((i) => i.id));
+    const missing = items.filter((i) => !there.has(i.id) && outbox[i.id]?.op === 'upsert');
+    items = [...missing, ...fresh.filter((i) => outbox[i.id]?.op !== 'delete')];
+    if (missing.length) persist();
+    emit();
+  });
 
   function queueAll() {
     items.forEach((item) => { if (!outbox[item.id]) outbox[item.id] = { op: 'upsert', v: ++version }; });
@@ -136,7 +200,7 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
 
   function queue(ids, op) {
     [].concat(ids).forEach((id) => { outbox[id] = { op, v: ++version }; });
-    save(outboxKey, outbox);
+    saveOutbox();
     clearTimeout(flushTimer);
     flushTimer = setTimeout(() => sync(false), 800);
   }
@@ -144,31 +208,46 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
   async function flush(client) {
     const entries = Object.entries(outbox);
     if (!entries.length) return;
-    const upserts = entries
-      .filter(([, e]) => e.op === 'upsert')
-      .map(([id]) => items.find((item) => item.id === id))
-      .filter(Boolean)
-      .map((item) => ({ ...toRow(item), user_id: user.id }));
-    const deletes = entries.filter(([, e]) => e.op === 'delete').map(([id]) => id);
-
-    if (upserts.length) {
-      const { error } = await client.from(table).upsert(upserts, { onConflict: 'user_id,id' });
+    const byId = new Map(items.map((item) => [item.id, item]));
+    // Only records this tab actually has can be uploaded; others stay queued (another
+    // tab, or a reload, will upload them).
+    const ups = entries.filter(([id, e]) => e.op === 'upsert' && byId.has(id));
+    const dels = entries.filter(([, e]) => e.op === 'delete');
+    for (let i = 0; i < ups.length; i += UPLOAD_BATCH) {
+      const rows = ups.slice(i, i + UPLOAD_BATCH).map(([id]) => ({ ...toRow(byId.get(id)), user_id: user.id }));
+      const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
       if (error) throw error;
     }
-    if (deletes.length) {
-      const { error } = await client.from(table).delete().eq('user_id', user.id).in('id', deletes);
+    for (let i = 0; i < dels.length; i += DELETE_BATCH) {
+      const { error } = await client.from(table).delete().eq('user_id', user.id).in('id', dels.slice(i, i + DELETE_BATCH).map(([id]) => id));
       if (error) throw error;
     }
-    // Only clear entries that weren't changed again while we were uploading.
-    for (const [id, entry] of entries) if (outbox[id]?.v === entry.v) delete outbox[id];
-    save(outboxKey, outbox);
+    // Only clear entries that were sent and weren't changed again while we were uploading.
+    const cleared = new Set();
+    for (const [id, entry] of [...ups, ...dels]) if (outbox[id]?.v === entry.v) { delete outbox[id]; cleared.add(id); }
+    saveOutbox(cleared);
   }
 
+  // Download every row, a page at a time: the server hands back at most ~1000 rows per
+  // request, and stopping there used to drop everyone's oldest cards. Pages go by id so
+  // a row that changes mid-download can't shift the pages; keep going until a page comes
+  // back empty, in case the server's page size is smaller than ours.
   async function fetchRemote(client) {
-    const { data, error } = await client.from(table).select('*')
-      .order(order.column, { ascending: order.ascending });
-    if (error) throw error;
-    return data.map(fromRow);
+    const rows = [];
+    for (;;) {
+      const { data, error } = await client.from(table).select('*')
+        .order('id', { ascending: true })
+        .range(rows.length, rows.length + PAGE_ROWS - 1);
+      if (error) throw error;
+      if (!data.length) break;
+      rows.push(...data);
+    }
+    if (order) { // then put them in the order the app asked for
+      const dir = order.ascending ? 1 : -1;
+      const val = (r) => r[order.column] ?? '';
+      rows.sort((x, y) => (val(x) < val(y) ? -dir : val(x) > val(y) ? dir : 0));
+    }
+    return rows.map(fromRow);
   }
 
   function merge(remote) {
@@ -182,15 +261,30 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
     emit();
   }
 
+  // Changes this account made here that hadn't uploaded when it was signed out.
+  async function restoreStash() {
+    const stash = await bigLoad(stashKey(user.id), null);
+    if (!stash) return;
+    const ids = new Set(stash.items.map((i) => i.id));
+    items = [...stash.items, ...items.filter((i) => !ids.has(i.id))];
+    for (const [id, entry] of Object.entries(stash.outbox)) outbox[id] = { op: entry.op, v: ++version };
+    saveOutbox();
+    persist();
+    emit();
+    await bigRemove(stashKey(user.id));
+  }
+
   // full = also download; otherwise just upload pending changes.
   async function sync(full = true) {
     if (!user) return;
     if (syncing) return syncing;
     syncing = (async () => {
+      await ready;
       const client = await getClient();
       if (!client) return;
       try {
         setStatus('syncing');
+        await restoreStash();
         // First sign-in on this device: upload what was created before signing in.
         // Untouched starter data is never uploaded: the cloud copy is the source of
         // truth, so something you deleted can't come back from another device.
@@ -213,25 +307,42 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
     return syncing;
   }
 
-  window.addEventListener('auth-changed', () => {
+  window.addEventListener('auth-changed', async () => {
     if (user) {
       sync();
-    } else {
-      // Signed out: forget this account's data on this device.
-      items = fallback;
-      fromFallback = true;
-      outbox = {};
-      remove(key);
-      remove(outboxKey);
-      emit();
+      return;
     }
+    // Signed out: forget this account's data on this device, but set aside anything
+    // that hadn't uploaded yet, to upload when the same account signs in here again.
+    await ready;
+    const waiting = Object.entries(outbox);
+    if (waiting.length && lastUserId) {
+      const byId = new Map(items.map((i) => [i.id, i]));
+      await bigSave(stashKey(lastUserId), {
+        items: waiting.filter(([id, e]) => e.op === 'upsert' && byId.has(id)).map(([id]) => byId.get(id)),
+        outbox: Object.fromEntries(waiting),
+      });
+    }
+    clearTimeout(writeTimer);
+    items = fallback;
+    fromFallback = true;
+    outbox = {};
+    remove(key);
+    remove(outboxKey);
+    if (big) bigRemove(key);
+    emit();
   });
   window.addEventListener('sync-now', () => sync());
-  window.addEventListener('pagehide', () => { if (Object.keys(outbox).length) sync(false); });
+  window.addEventListener('pagehide', () => {
+    if (writeTimer) writeNow();
+    if (Object.keys(outbox).length) sync(false);
+  });
 
   return {
     all: () => items,
     get: (id) => items.find((item) => item.id === id),
+    // Resolves once the device copy has loaded (big collections load asynchronously).
+    ready: () => ready,
     upsert(item) {
       const index = items.findIndex((i) => i.id === item.id);
       if (index === -1) items.unshift(item);
@@ -244,7 +355,8 @@ export function createCollection({ table, key, fallback = [], toRow, fromRow, or
     upsertMany(list) {
       if (!list.length) return;
       const byId = new Map(list.map((item) => [item.id, item]));
-      items = [...list.filter((item) => !items.some((i) => i.id === item.id)), ...items.map((i) => byId.get(i.id) ?? i)];
+      const have = new Set(items.map((i) => i.id));
+      items = [...list.filter((item) => !have.has(item.id)), ...items.map((i) => byId.get(i.id) ?? i)];
       persist();
       queue(list.map((item) => item.id), 'upsert');
       emit();

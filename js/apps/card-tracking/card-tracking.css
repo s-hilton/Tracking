@@ -655,3 +655,6 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-foil-toggle.on { border-color: #fff3c4; background: linear-gradient(135deg, #f6d365, #c084fc 45%, #67e8f9); color: #2b1a0d; }
 .ct-pocket:hover .ct-foil-toggle, .ct-foil-toggle:focus-visible { opacity: 1; }
 @media (hover: none) { .ct-foil-toggle { opacity: 0.85; } }
+
+/* Cards sharing a pocket: a note with a fix */
+.ct-overlap { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border: 1px solid #e0a040; border-radius: 8px; background: rgba(224, 160, 64, 0.14); }

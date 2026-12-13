@@ -118,7 +118,7 @@ function data() {
           const cloud = currentUser() ? ' You will be signed out; your cloud copy is kept.' : '';
           if (!confirm(`Erase all notes, tasks, web apps and settings from this device?${cloud}`)) return;
           await signOut();
-          clearAll();
+          await clearAll();
           location.reload();
         },
       }, 'Erase this device')),

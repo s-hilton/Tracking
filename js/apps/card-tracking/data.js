@@ -30,6 +30,7 @@ function define(table, key, fields) {
     toRow: (o) => Object.fromEntries([['id', o.id], ...entries.map(([k, [col, kind]]) => [col, KINDS[kind][0](o[k])])]),
     fromRow: (r) => Object.fromEntries([['id', r.id], ...entries.map(([k, [col, kind]]) => [k, KINDS[kind][1](r[col])])]),
     order: { column: 'updated_at', ascending: false },
+    big: true, // thousands of cards don't fit in localStorage: keep the device copy in IndexedDB
   });
 }
 
@@ -233,6 +234,22 @@ export function closeGaps(binderId) {
   if (moved.length) slots.upsertMany(moved);
   return moved.length;
 }
+// Cards that share a pocket with another card (e.g. cards added to a binder while its
+// older cards hadn't loaded yet). Returns the extra ones: all but the first in each pocket.
+export function overlaps(binderId) {
+  const seen = new Set();
+  const extra = [];
+  for (const s of slotsIn(binderId)) { if (seen.has(s.position)) extra.push(s); else seen.add(s.position); }
+  return extra;
+}
+// Move those extra cards to empty pockets after the last card (they keep their order).
+export function fixOverlaps(binderId) {
+  const extra = overlaps(binderId);
+  let next = lastPocket(binderId) + 1;
+  if (extra.length) slots.upsertMany(extra.map((s) => stamp({ ...s, position: next++ })));
+  return extra.length;
+}
+
 // Open (by > 0) or close (by < 0) empty pockets at a pocket.
 export function shiftPockets(binderId, from, by) {
   if (by < 0) {

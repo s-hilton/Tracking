@@ -186,6 +186,8 @@ export default {
 };
 ```
 
+   Saving is automatic. If the app could hold thousands of records (like Card Tracking's cards), add `big: true`: the device copy then lives in IndexedDB instead of localStorage, which only holds about 5 MB for the whole dashboard. Every collection downloads all of its rows, page by page (Supabase sends at most 1,000 at a time), uploads in batches, keeps changes that haven't uploaded yet, even across a sign-out, and shares changes between open tabs.
+
 2. Import it and add it to `APPS` in `js/apps/index.js`.
 3. If it stores data, add `supabase/migrations/<timestamp>_habits.sql` (copy `…_tasks.sql` and change the columns), then merge to `main` and GitHub creates the table.
 
