@@ -66,6 +66,7 @@ export const slots = define('card_slots', 'cards:slots', {
   owned: ['owned', 'bool'],
   copies: ['copies', 'int'],
   purchasePrice: ['purchase_price', 'num'],
+  shippingEach: ['shipping_each', 'num'],
   marketPrice: ['market_price', 'num'],
   marketManual: ['market_manual', 'bool'],
   prices: ['prices', 'obj'],
@@ -158,10 +159,14 @@ export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s
 export const blankSlot = (extra = {}) => ({
   binderId: '', position: 0, scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
-  owned: false, copies: 1, purchasePrice: null, marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
+  owned: false, copies: 1, purchasePrice: null, shippingEach: null, marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
   grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
   ...extra,
 });
+
+// What one copy of a card cost you: the price you paid plus its share of the shipping.
+// Unknown (null) until you've given the price you paid.
+export const costEach = (s) => (s.purchasePrice == null ? null : s.purchasePrice + (s.shippingEach ?? 0));
 
 // The market price of a printing in a finish, from the prices Scryfall gave us.
 export const priceFor = (prices, finish) => prices?.[finish] ?? null;
@@ -258,13 +263,15 @@ export function duplicates(slot) {
 export const deckNames = () => [...new Set(slots.all().map((s) => s.deck.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 export function totals(list) {
-  const t = { cards: list.length, owned: 0, needed: 0, copies: 0, value: 0, paid: 0, paidKnown: 0, gainBase: 0, toComplete: 0, unpriced: 0 };
+  // paid includes shipping; shipping is the shipping part on its own.
+  const t = { cards: list.length, owned: 0, needed: 0, copies: 0, value: 0, paid: 0, paidKnown: 0, gainBase: 0, toComplete: 0, unpriced: 0, shipping: 0 };
   for (const s of list) {
     if (s.owned) {
       t.owned += 1;
       t.copies += s.copies;
       t.value += (s.marketPrice ?? 0) * s.copies;
-      if (s.purchasePrice != null) { t.paid += s.purchasePrice * s.copies; t.paidKnown += 1; t.gainBase += (s.marketPrice ?? 0) * s.copies; }
+      t.shipping += (s.shippingEach ?? 0) * s.copies;
+      if (s.purchasePrice != null) { t.paid += costEach(s) * s.copies; t.paidKnown += 1; t.gainBase += (s.marketPrice ?? 0) * s.copies; }
     } else {
       t.needed += 1;
       t.toComplete += s.marketPrice ?? 0;
@@ -293,7 +300,7 @@ export const outLine = (slot, qty = 1) => ({
   scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
   collectorNumber: slot.collectorNumber, finish: slot.finish, imageUrl: slot.imageUrl, variant: slot.variant,
   grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed,
-  qty, basis: slot.purchasePrice, value: slot.marketPrice, price: slot.marketPrice,
+  qty, basis: costEach(slot), value: slot.marketPrice, price: slot.marketPrice,
 });
 // A Scryfall printing → a line in "cards coming in" (or a card going out that isn't in a binder).
 export const inLine = (d, finish = '') => {
@@ -316,20 +323,38 @@ export function dealMath(d) {
   const cashIn = d.kind === 'sale' ? each(out, 'price') : Number(d.cashIn) || 0;
   const cashOut = d.kind === 'buy' ? inValue : Number(d.cashOut) || 0;
   const net = cashIn - cashOut - fees - shipping; // money that actually changed hands
-  const m = { cashIn, cashOut, fees, shipping, net, outBasis, outValue, inValue, unknownBasis, cardsOut: out.reduce((n, c) => n + (Number(c.qty) || 0), 0), cardsIn: inn.reduce((n, c) => n + (Number(c.qty) || 0), 0) };
+  // Postage on a buy or trade becomes part of the cost of the cards that came in (so it
+  // counts when they're sold later, not twice); otherwise it's a cost of this deal.
+  const shipToCards = d.kind !== 'sale' && inn.length ? shipping : 0;
+  const m = { cashIn, cashOut, fees, shipping, shipToCards, net, outBasis, outValue, inValue, unknownBasis, cardsOut: out.reduce((n, c) => n + (Number(c.qty) || 0), 0), cardsIn: inn.reduce((n, c) => n + (Number(c.qty) || 0), 0) };
   if (d.kind === 'sale') m.profit = cashIn - fees - shipping - outBasis;
   if (d.kind === 'trade') {
     m.got = inValue + cashIn;
     m.gave = outValue + cashOut;
     m.balance = m.got - m.gave; // in market value: did you come out ahead?
-    m.profit = inValue + cashIn - cashOut - fees - shipping - outBasis; // against what you paid for what you gave
+    m.profit = inValue + cashIn - cashOut - fees - (shipping - shipToCards) - outBasis; // against what you paid for what you gave
   }
   if (d.kind === 'buy') m.spent = inValue + fees + shipping;
   return m;
 }
 
+// Each incoming card's share of the postage, per copy: split by price (value × qty),
+// or evenly by copies when there are no prices. Map(line key → dollars each).
+export function shippingShares(d) {
+  const shares = new Map();
+  const m = dealMath(d);
+  const lines = d.cardsIn ?? [];
+  if (!m.shipToCards || !lines.length) return shares;
+  const qty = (c) => Math.max(1, Number(c.qty) || 1);
+  const byValue = lines.reduce((n, c) => n + (Number(c.value) || 0) * qty(c), 0);
+  const weight = (c) => (byValue ? (Number(c.value) || 0) * qty(c) : qty(c));
+  const total = byValue || lines.reduce((n, c) => n + qty(c), 0);
+  for (const c of lines) shares.set(c.key, Math.round(((m.shipToCards * weight(c)) / total / qty(c)) * 100) / 100);
+  return shares;
+}
+
 export function dealTotals(list) {
-  const t = { count: list.length, sales: 0, sold: 0, trades: 0, buys: 0, spent: 0, profit: 0, net: 0, waiting: 0, cardsOut: 0, cardsIn: 0 };
+  const t = { count: list.length, sales: 0, sold: 0, trades: 0, buys: 0, spent: 0, profit: 0, net: 0, waiting: 0, cardsOut: 0, cardsIn: 0, shipping: 0 };
   for (const d of list) {
     const m = dealMath(d);
     if (d.kind === 'sale') { t.sales += 1; t.sold += m.cashIn; }
@@ -337,6 +362,7 @@ export function dealTotals(list) {
     if (d.kind === 'buy') { t.buys += 1; t.spent += m.spent; }
     t.profit += m.profit ?? 0;
     t.net += m.net;
+    t.shipping += m.shipping;
     t.cardsOut += m.cardsOut;
     t.cardsIn += m.cardsIn;
     if (d.status === 'waiting') t.waiting += 1;
@@ -355,6 +381,7 @@ export function saveDeal(record) {
   const m = dealMath(d);
   d.cashIn = m.cashIn; d.cashOut = m.cashOut;
   const done = d.status === 'done';
+  const ship = shippingShares(d);
   const changes = [];
   if (!d.applied) {
     for (const c of d.cardsOut) {
@@ -367,7 +394,7 @@ export function saveDeal(record) {
     }
     d.cardsIn = d.cardsIn.map((c) => {
       const qty = Math.max(1, Number(c.qty) || 1);
-      const bits = { owned: done, copies: qty, purchasePrice: c.value ?? null };
+      const bits = { owned: done, copies: qty, purchasePrice: c.value ?? null, shippingEach: ship.get(c.key) ?? null };
       const want = c.dest?.startsWith('want:') ? slots.get(c.dest.slice(5)) : null;
       if (want && !want.owned) {
         const f = want.finishes?.includes(c.finish) ? c.finish : want.finish;
@@ -386,9 +413,9 @@ export function saveDeal(record) {
     for (const c of d.cardsIn) {
       const s = c.slotId && slots.get(c.slotId);
       if (!s) continue;
-      const next = { ...s, purchasePrice: c.value ?? s.purchasePrice };
+      const next = { ...s, purchasePrice: c.value ?? s.purchasePrice, shippingEach: ship.get(c.key) ?? null };
       if (done) next.owned = true;
-      if (next.owned !== s.owned || next.purchasePrice !== s.purchasePrice) changes.push(stamp(next));
+      if (next.owned !== s.owned || next.purchasePrice !== s.purchasePrice || next.shippingEach !== s.shippingEach) changes.push(stamp(next));
     }
   }
   if (changes.length) slots.upsertMany(changes);

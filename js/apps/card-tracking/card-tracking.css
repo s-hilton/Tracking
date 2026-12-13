@@ -649,3 +649,9 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-ledger .ct-table-wrap { max-height: var(--sheet-h, calc(100vh - 220px)); min-height: 200px; overflow: auto; overscroll-behavior: contain; }
 .ct-ledger-table thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 rgba(214, 178, 106, 0.4); }
 .ct-sheet thead th { box-shadow: 0 1px 0 rgba(214, 178, 106, 0.4); }
+
+/* The foil button, next to the owned button on a card (shows on hover) */
+.ct-foil-toggle { position: absolute; z-index: 3; left: 34px; top: 4px; width: 26px; height: 26px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 50%; background: rgba(0, 0, 0, 0.7); color: #fff; font: 800 13px var(--body); opacity: 0; transition: opacity 0.15s; }
+.ct-foil-toggle.on { border-color: #fff3c4; background: linear-gradient(135deg, #f6d365, #c084fc 45%, #67e8f9); color: #2b1a0d; }
+.ct-pocket:hover .ct-foil-toggle, .ct-foil-toggle:focus-visible { opacity: 1; }
+@media (hover: none) { .ct-foil-toggle { opacity: 0.85; } }

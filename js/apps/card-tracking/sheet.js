@@ -6,13 +6,14 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, RARITIES } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, pageOf, pocketOnPage, positionOf, gridOf,
+  duplicates, twinsOf, deckNames, priceFor, costEach, pageOf, pocketOnPage, positionOf, gridOf,
 } from './data.js';
 import { refreshButton, editSlot } from './binder.js';
 
 const PAGE = 400;
 
-const gainOf = (s) => (s.owned && s.purchasePrice != null && s.marketPrice != null ? (s.marketPrice - s.purchasePrice) * s.copies : null);
+// Gain against what the card cost you (price paid plus its share of the shipping).
+const gainOf = (s) => (s.owned && s.purchasePrice != null && s.marketPrice != null ? (s.marketPrice - costEach(s)) * s.copies : null);
 // The shelf order of the binders, worked out once per draw.
 let shelfOrder = new Map();
 function measure() { shelfOrder = new Map(allBinders().map((b, i) => [b.id, i])); }
@@ -49,6 +50,7 @@ const COLUMNS = [
   ['copies', 'Copies', (s) => (s.owned ? s.copies : 0), true],
   ['dupes', 'Dupes', (s) => duplicates(s), true],
   ['paid', 'Paid (each)', (s) => s.purchasePrice ?? -1, true],
+  ['shipping', 'Shipping (each)', (s) => s.shippingEach ?? -1, true],
   ['market', 'Market', (s) => s.marketPrice ?? -1, true],
   ['gain', 'Gain', (s) => gainOf(s) ?? -Infinity, true],
   ['grading', 'Grading', (s) => `${s.grading === 'graded' ? 0 : s.grading === 'submitted' ? 1 : 2}${s.grader}${String(s.grade).padStart(4, '0')}`],
@@ -110,7 +112,8 @@ export function sheet(ctx, list, { binder = null } = {}) {
   const totalsBar = h('div', { class: 'ct-sheet-totals' },
     h('span', {}, h('b', {}, `${t.owned} / ${t.cards}`), ` owned (${t.pct}%)`),
     h('span', {}, h('b', {}, t.copies.toLocaleString()), ' copies'),
-    h('span', {}, 'Paid ', h('b', {}, t.paidKnown ? money(t.paid) : '—')),
+    h('span', {}, 'Paid (with shipping) ', h('b', {}, t.paidKnown ? money(t.paid) : '—')),
+    h('span', {}, 'Shipping ', h('b', {}, money(t.shipping))),
     h('span', {}, 'Market value ', h('b', {}, money(t.value))),
     t.gain != null ? h('span', { class: t.gain >= 0 ? 'up' : 'down' }, 'Gain ', h('b', {}, signedMoney(t.gain))) : null,
     h('span', {}, 'To complete ', h('b', {}, money(t.toComplete))),
@@ -182,6 +185,7 @@ function row(ctx, s, cols) {
       return h('td', { class: `ct-num${n ? ' ct-dupe' : ' ct-dim'}`, title: twins.length ? `Also in: ${twins.map((x) => `${binders.get(x.binderId)?.name}${x.copies > 1 ? ` ×${x.copies}` : ''}`).join(', ')}` : '' }, n ? String(n) : '—');
     },
     paid: () => h('td', {}, moneyCell('paid', s.purchasePrice, (v) => put({ purchasePrice: v }), { placeholder: '—' })),
+    shipping: () => h('td', {}, moneyCell('shipping', s.shippingEach, (v) => put({ shippingEach: v }), { placeholder: '—', title: 'This card\'s share of the postage, per copy (added to what it cost you)' })),
     market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? priceFor(s.prices, s.finish), marketManual: v != null }), {
       placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : 'TCGplayer market price, from Scryfall. Type over it to use your own.',
     })),
@@ -238,11 +242,11 @@ function bulkBar(ctx) {
 // ---- CSV -----------------------------------------------------------------------------
 function downloadCsv(rows, binder) {
   const head = ['Binder', 'Page', 'Pocket', 'Name', 'Set', 'Set name', 'Number', 'Year', 'Rarity', 'Variant', 'Finish', 'Owned', 'Copies', 'Duplicates',
-    'Purchase price', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
+    'Purchase price', 'Shipping (each)', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
   const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = rows.map((s) => {
     return [binderName(s), pageOf(binderOf(s), s.position), pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
-      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
+      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.purchasePrice ?? '', s.shippingEach ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
       GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId].map(q).join(',');
   });
   const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });

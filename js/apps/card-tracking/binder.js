@@ -4,14 +4,14 @@
 // you own them. Drag a card onto another pocket to swap them, or into an empty pocket;
 // click an empty pocket to add cards from there; click a card to edit it.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, binderColor } from './config.js';
+import { FINISHES, GRADING, GRADERS, binderColor, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
   duplicates, twinsOf, deckNames, priceFor, outLine, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
-import { panel, field, options, link, cardFace, manaSymbols } from './parts.js';
+import { panel, field, options, link, fill, cardFace, manaSymbols } from './parts.js';
 import { editBinder } from './shelves.js';
 import { editDeal } from './deals.js';
 import { refreshPrices, refreshing, printingsOf } from './scryfall.js';
@@ -43,7 +43,8 @@ export function binderView(ctx) {
         stat('Cards', `${t.owned} / ${t.cards}`),
         stat('Complete', `${t.pct}%`),
         stat('Value (owned)', money(t.value)),
-        stat('Paid', t.paidKnown ? money(t.paid) : '—'),
+        stat('Paid (with shipping)', t.paidKnown ? money(t.paid) : '—'),
+        stat('Shipping', money(t.shipping)),
         t.gain != null ? stat('Gain', signedMoney(t.gain), t.gain >= 0 ? 'up' : 'down') : null,
         stat('To complete', money(t.toComplete))),
       layout === 'sheet' ? sheet(ctx, list, { binder }) : pages(ctx, binder, list)));
@@ -184,7 +185,23 @@ function pocket(ctx, binder, slot, pos) {
     type: 'button', class: 'ct-own-toggle', title: slot.owned ? 'Mark as not owned' : 'I own it now',
     'aria-label': slot.owned ? `Mark ${slot.name} as not owned` : `I own ${slot.name}`,
     onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), owned: !slot.owned }); },
-  }, slot.owned ? '✓' : '+'));
+  }, slot.owned ? '✓' : '+'),
+  foilToggle(slot));
+}
+
+// The foil button next to the owned button: steps through the finishes this printing
+// comes in (non-foil → foil → etched). Hidden when there's only one finish.
+function foilToggle(slot) {
+  const finishes = (slot.finishes?.length ? slot.finishes : ['nonfoil']).filter((f) => FINISHES[f]);
+  if (finishes.length < 2) return null;
+  const next = finishes[(finishes.indexOf(slot.finish) + 1) % finishes.length];
+  const shiny = isShiny(slot.finish);
+  return h('button', {
+    type: 'button', class: `ct-foil-toggle${shiny ? ' on' : ''}`,
+    title: `${FINISHES[slot.finish] ?? slot.finish}: click for ${FINISHES[next].toLowerCase()}`,
+    'aria-label': `${slot.name} is ${FINISHES[slot.finish] ?? slot.finish}; make it ${FINISHES[next].toLowerCase()}`,
+    onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), finish: next }); },
+  }, slot.finish === 'etched' ? 'E' : '✦');
 }
 
 // ---- One card ---------------------------------------------------------------------
@@ -205,7 +222,7 @@ export function editSlot(ctx, slot) {
     oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? priceFor(d.prices, d.finish) : Number(e.target.value); } });
 
   const gradeBox = h('div', { class: 'ct-row' });
-  const drawGrade = () => gradeBox.replaceChildren(
+  const drawGrade = () => fill(gradeBox,
     h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grading', onchange: (e) => { d.grading = e.target.value; drawGrade(); drawPreview(); } }, ...options(GRADING, d.grading)),
     d.grading === 'raw' ? null : h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grader', onchange: (e) => { d.grader = e.target.value; drawPreview(); } }, ...options(Object.fromEntries(GRADERS.map((g) => [g, g])), d.grader, { blank: 'Company…' })),
     d.grading === 'graded' ? h('input', { class: 'ct-input ct-mini', placeholder: 'Grade, e.g. 10', value: d.grade, 'aria-label': 'Grade', oninput: (e) => { d.grade = e.target.value; drawPreview(); } }) : null);
@@ -257,7 +274,7 @@ export function editSlot(ctx, slot) {
           if (!d.marketManual) d.marketPrice = priceFor(p.prices, d.finish);
           d.pricesAt = Date.now();
           printBox.querySelectorAll('.ct-find-card').forEach((b) => b.classList.toggle('on', b === printBox.children[list.indexOf(p)]));
-          finishSel.replaceChildren(...options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
+          fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
           market.value = d.marketPrice ?? '';
           setLine.textContent = setText();
           drawPreview();
@@ -279,6 +296,7 @@ export function editSlot(ctx, slot) {
       field('Finish', finishSel),
       field('Copies you own', h('input', { class: 'ct-input', type: 'number', min: 1, step: 1, value: d.copies, oninput: (e) => { d.copies = Number(e.target.value) || 1; } })),
       field('Purchase price (each)', num('purchasePrice', { placeholder: '0.00' })),
+      field('Shipping (each)', num('shippingEach', { placeholder: '0.00', title: 'This card\'s share of the postage on the order it came in, per copy. Logging a buy or trade fills it in; it\'s added to what the card cost you.' })),
       field('Market price', market),
       field('Grading', gradeBox, 'wide'),
       field('Deck it\'s in', h('div', {}, deckInput, h('datalist', { id: decks }, ...deckNames().map((n) => h('option', { value: n }))))),
