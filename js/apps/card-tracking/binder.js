@@ -11,7 +11,7 @@ import {
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
-import { panel, field, options, link, cardFace, manaSymbols } from './parts.js';
+import { panel, field, options, link, fill, cardFace, manaSymbols } from './parts.js';
 import { editBinder } from './shelves.js';
 import { editDeal } from './deals.js';
 import { refreshPrices, refreshing, printingsOf } from './scryfall.js';
@@ -205,7 +205,7 @@ export function editSlot(ctx, slot) {
     oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? priceFor(d.prices, d.finish) : Number(e.target.value); } });
 
   const gradeBox = h('div', { class: 'ct-row' });
-  const drawGrade = () => gradeBox.replaceChildren(
+  const drawGrade = () => fill(gradeBox,
     h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grading', onchange: (e) => { d.grading = e.target.value; drawGrade(); drawPreview(); } }, ...options(GRADING, d.grading)),
     d.grading === 'raw' ? null : h('select', { class: 'ct-input ct-mini', 'aria-label': 'Grader', onchange: (e) => { d.grader = e.target.value; drawPreview(); } }, ...options(Object.fromEntries(GRADERS.map((g) => [g, g])), d.grader, { blank: 'Company…' })),
     d.grading === 'graded' ? h('input', { class: 'ct-input ct-mini', placeholder: 'Grade, e.g. 10', value: d.grade, 'aria-label': 'Grade', oninput: (e) => { d.grade = e.target.value; drawPreview(); } }) : null);
@@ -257,7 +257,7 @@ export function editSlot(ctx, slot) {
           if (!d.marketManual) d.marketPrice = priceFor(p.prices, d.finish);
           d.pricesAt = Date.now();
           printBox.querySelectorAll('.ct-find-card').forEach((b) => b.classList.toggle('on', b === printBox.children[list.indexOf(p)]));
-          finishSel.replaceChildren(...options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
+          fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
           market.value = d.marketPrice ?? '';
           setLine.textContent = setText();
           drawPreview();
