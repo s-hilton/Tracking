@@ -262,7 +262,7 @@ export function editSlot(ctx, slot) {
           setLine.textContent = setText();
           drawPreview();
         },
-      }, h('img', { src: p.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }), h('span', { class: 'ct-find-set' }, `${p.setCode.toUpperCase()} #${p.collectorNumber}`), h('span', { class: 'ct-find-price' }, money(priceFor(p.prices, p.finishes[0]))))));
+      }, h('img', { src: p.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }), h('span', { class: 'ct-find-set' }, `${p.setCode.toUpperCase()} #${p.collectorNumber}`), h('span', { class: `ct-find-variant${p.variant ? '' : ' regular'}` }, p.variant || 'Regular'), h('span', { class: 'ct-find-price' }, money(priceFor(p.prices, p.finishes[0]))))));
     } catch (err) { printBox.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
   } }, 'Change printing');
   const setText = () => `${d.setName} · ${d.setCode.toUpperCase()} #${d.collectorNumber}${d.releaseYear ? ` · ${d.releaseYear}` : ''}${d.variant ? ` · ${d.variant}` : ''}`;

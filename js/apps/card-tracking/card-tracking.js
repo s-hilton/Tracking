@@ -105,6 +105,7 @@ export default {
       const wrap = content.querySelector('.ct-sheet-wrap');
       const sideways = wrap?.scrollLeft ?? 0;
       content.replaceChildren(state.view === 'binder' ? binderView(ctx) : state.view === 'sheet' ? allView(ctx) : state.view === 'deals' ? ledgerView(ctx) : room(ctx));
+      fitSheet();
       content.scrollTop = scroll;
       const newWrap = content.querySelector('.ct-sheet-wrap');
       if (newWrap) newWrap.scrollLeft = sideways;
@@ -114,6 +115,19 @@ export default {
         if (el && caret) try { el.setSelectionRange(...caret); } catch { /* not a text box */ }
       }
     }
+
+    // Size spreadsheets to the window, less the sticky top bar and whatever sits under the
+    // table (totals, "show more"), so the table never slides under the top bar and its
+    // frozen headings are always in view while the rows scroll.
+    function fitSheet() {
+      const wrap = content.querySelector('.ct-sheet-wrap, .ct-ledger .ct-table-wrap');
+      if (!wrap) return;
+      const head = content.querySelector('.ct-head')?.offsetHeight ?? 0;
+      const below = content.scrollHeight - content.scrollTop - (wrap.getBoundingClientRect().bottom - content.getBoundingClientRect().top);
+      app.style.setProperty('--sheet-h', `${Math.max(240, content.clientHeight - head - below - 12)}px`);
+    }
+    const sizer = new ResizeObserver(fitSheet);
+    sizer.observe(content);
 
     let frame = 0;
     const scheduleRender = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(render); };
@@ -136,6 +150,7 @@ export default {
 
     return () => {
       offIntent();
+      sizer.disconnect();
       cancelAnimationFrame(frame);
       unsubscribes.forEach((off) => off());
     };

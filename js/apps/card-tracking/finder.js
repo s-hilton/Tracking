@@ -3,7 +3,10 @@
 //   Cards  type a name → pick it → every printing shows as pictures;
 //          or any Scryfall search (e.g.  e:dsk r:m   t:dragon is:showcase) and press Enter
 //   Sets   type a set's name or code → pick the set → every card in it as a checklist
-//          you can read down (number, name, rarity, type, price), tick the ones you want
+//          you can read down (number, name, rarity, type, style, and price), tick the ones you want
+//
+// Every printing shows its art style (Regular, Borderless, Showcase, Galaxy foil, Poster …),
+// and the Style chips narrow the results to one or more styles.
 //
 // Then choose where they go in the binder (after the last card, into empty pockets,
 // from a page and pocket, or inserted there pushing later cards along) and Add.
@@ -12,7 +15,7 @@
 import { h } from '../../ui.js';
 import { FINISHES, RARITIES } from './config.js';
 import { slotsIn, addToBinder, money, priceFor, gridOf, lastPocket, positionOf, pageOf, pocketOnPage, placeLabel } from './data.js';
-import { cardNames, printingsOf, search, findSets, setCards } from './scryfall.js';
+import { cardNames, printingsOf, search, findSets, setCards, stylesOf } from './scryfall.js';
 import { fill, manaSymbols } from './parts.js';
 
 const looksLikeSearch = (text) => /[:<>=]/.test(text) || /^\?/.test(text);
@@ -24,7 +27,7 @@ export function finder(ctx, binder) {
 
   const st = {
     mode: 'cards', names: [], active: -1, sets: [], results: [], picked: new Set(), title: '', set: null, busy: false, note: '',
-    view: 'pictures', filter: '', rarities: new Set(), hideHave: false, hideVariants: false, lastClick: -1,
+    view: 'pictures', filter: '', rarities: new Set(), styles: new Set(), hideHave: false, lastClick: -1,
   };
   let timer = 0;
   let ticket = 0;
@@ -152,12 +155,12 @@ export function finder(ctx, binder) {
   async function openSet(set) {
     input.value = set.name;
     closeSuggest();
-    st.set = set; st.view = 'list'; st.filter = ''; st.rarities = new Set(); st.hideHave = false; st.hideVariants = false;
+    st.set = set; st.view = 'list'; st.filter = ''; st.rarities = new Set(); st.hideHave = false;
     await load(`${set.name} (${set.code.toUpperCase()}) · ${set.year}`, () => setCards(set.code));
   }
   async function load(title, fetcher) {
     const mine = ++ticket;
-    st.title = title; st.busy = true; st.results = []; st.picked = new Set(); st.note = ''; st.lastClick = -1;
+    st.title = title; st.busy = true; st.results = []; st.picked = new Set(); st.note = ''; st.lastClick = -1; st.styles = new Set();
     draw();
     try {
       const { cards, total } = await fetcher();
@@ -179,7 +182,7 @@ export function finder(ctx, binder) {
     const q = st.filter.trim().toLowerCase();
     return st.results.filter((c) => (!st.rarities.size || st.rarities.has(c.rarity))
       && (!st.hideHave || !have.has(c.scryfallId))
-      && (!st.hideVariants || !c.variant)
+      && (!st.styles.size || stylesOf(c).some((x) => st.styles.has(x)))
       && (!q || `${c.name} ${c.collectorNumber} ${c.typeLine} ${c.variant}`.toLowerCase().includes(q)));
   }
   function add(list) {
@@ -219,6 +222,15 @@ export function finder(ctx, binder) {
       onclick: () => { if (st.rarities.has(r)) st.rarities.delete(r); else st.rarities.add(r); draw(); },
     }, `${letter} ${st.results.filter((c) => c.rarity === r).length}`)) : [];
 
+    // Art styles in these results (Regular, Borderless, Galaxy foil, Poster …): one chip each.
+    const styleCount = new Map();
+    st.results.forEach((c) => stylesOf(c).forEach((x) => styleCount.set(x, (styleCount.get(x) ?? 0) + 1)));
+    const styleChips = styleCount.size > 1 ? [h('span', { class: 'ct-dim small' }, 'Style'),
+      ...[...styleCount].sort((a, b) => (a[0] === 'Regular' ? -1 : b[0] === 'Regular' ? 1 : b[1] - a[1])).map(([x, n]) => h('button', {
+        type: 'button', class: `ct-chip small${st.styles.has(x) ? ' on' : ''}`, 'aria-pressed': String(st.styles.has(x)), title: `Show only ${x === 'Regular' ? 'regular' : x} versions (click more than one to combine)`,
+        onclick: () => { if (st.styles.has(x)) st.styles.delete(x); else st.styles.add(x); draw(); },
+      }, `${x} ${n}`))] : [];
+
     fill(head,
       h('div', { class: 'ct-find-title' },
         st.set?.icon ? h('img', { class: 'ct-set-icon big', src: st.set.icon, alt: '' }) : null,
@@ -234,8 +246,8 @@ export function finder(ctx, binder) {
         h('input', { class: 'ct-input ct-find-filter', type: 'search', placeholder: 'Filter these: name, number, type…', value: st.filter, 'data-cell': `finder-filter-${binder.id}`,
           oninput: (e) => { st.filter = e.target.value; const pos = e.target.selectionStart; draw(); const box = head.querySelector('.ct-find-filter'); box.focus(); box.setSelectionRange(pos, pos); } }),
         ...rarityChips,
+        ...styleChips,
         h('label', { class: 'ct-check small' }, h('input', { type: 'checkbox', checked: st.hideHave, onchange: (e) => { st.hideHave = e.target.checked; draw(); } }), 'Hide ones in this binder'),
-        st.results.some((c) => c.variant) ? h('label', { class: 'ct-check small' }, h('input', { type: 'checkbox', checked: st.hideVariants, onchange: (e) => { st.hideVariants = e.target.checked; draw(); } }), 'Hide special versions') : null,
         h('button', { type: 'button', class: 'ct-link small', onclick: () => { shown.forEach((c) => st.picked.add(c.scryfallId)); draw(); } }, `Tick all ${shown.length}`),
         h('button', { type: 'button', class: 'ct-link small', onclick: () => { st.picked.clear(); draw(); } }, 'Untick all'),
         h('div', { class: 'ct-seg small ct-push', role: 'group', 'aria-label': 'Show as' },
@@ -263,7 +275,7 @@ export function finder(ctx, binder) {
           h('td', {}, h('span', { class: 'ct-mana' }, manaSymbols(c.manaCost))),
           h('td', { class: 'ct-dim ct-find-type' }, c.typeLine),
           h('td', { class: `ct-rarity ${c.rarity}` }, RARITIES[c.rarity] ?? ''),
-          h('td', { class: 'ct-dim' }, st.set ? c.variant : `${c.setCode.toUpperCase()} · ${c.releaseYear}`),
+          h('td', { class: 'ct-dim' }, st.set ? c.variant || 'Regular' : `${c.setCode.toUpperCase()} · ${c.releaseYear}${c.variant ? ` · ${c.variant}` : ''}`),
           h('td', { class: 'ct-num' }, money(priceOf(c))),
           h('td', {}, have.has(c.scryfallId) ? h('span', { class: 'ct-have-tag' }, 'In binder') : null));
         })))));
@@ -281,7 +293,7 @@ export function finder(ctx, binder) {
         have.has(c.scryfallId) ? h('span', { class: 'ct-find-have' }, 'In binder') : null,
         h('span', { class: 'ct-find-set' }, `${c.setCode.toUpperCase()} #${c.collectorNumber} · ${c.releaseYear}`),
         h('span', { class: 'ct-find-name' }, st.title.startsWith('Every printing') ? c.setName : c.name),
-        c.variant ? h('span', { class: 'ct-find-variant' }, c.variant) : null,
+        h('span', { class: `ct-find-variant${c.variant ? '' : ' regular'}` }, c.variant || 'Regular'),
         h('span', { class: 'ct-find-price' }, money(priceOf(c))));
       })));
     }

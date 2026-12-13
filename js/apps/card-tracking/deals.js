@@ -280,6 +280,7 @@ export function editDeal(ctx, start = {}) {
           h('div', { class: 'ct-deal-print-row' }, ...found.map((card) => h('button', { type: 'button', class: 'ct-deal-print', title: `${card.setName} #${card.collectorNumber}`, onclick: () => fromPrinting(card) },
             card.imageUrl ? h('img', { src: card.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('span', { class: 'ct-face-blank' }, card.name),
             h('span', { class: 'small' }, `${card.setCode.toUpperCase()} #${card.collectorNumber}`),
+            h('span', { class: `ct-find-variant${card.variant ? '' : ' regular'}` }, card.variant || 'Regular'),
             h('span', { class: 'ct-dim small' }, money(card.prices?.nonfoil ?? card.prices?.foil ?? card.prices?.etched))))));
       } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
     };
@@ -321,7 +322,8 @@ export function editDeal(ctx, start = {}) {
           const found = await printingsOf(name);
           fill(prints, h('div', { class: 'ct-deal-print-row' }, ...found.map((card) => h('button', { type: 'button', class: 'ct-deal-print', onclick: () => { onPick(card); fill(prints); input.value = ''; } },
             card.imageUrl ? h('img', { src: card.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('span', { class: 'ct-face-blank' }, card.name),
-            h('span', { class: 'small' }, `${card.setCode.toUpperCase()} #${card.collectorNumber}`)))));
+            h('span', { class: 'small' }, `${card.setCode.toUpperCase()} #${card.collectorNumber}`),
+            h('span', { class: `ct-find-variant${card.variant ? '' : ' regular'}` }, card.variant || 'Regular')))));
         } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
       };
       input.addEventListener('input', () => {
