@@ -17,7 +17,7 @@ export function room(ctx) {
     t.gain != null ? h('span', { class: t.gain >= 0 ? 'up' : 'down' }, signedMoney(Math.round(t.gain)), ' vs paid') : null);
 
   const top = h('div', { class: 'ct-room-top' },
-    h('h1', { class: 'ct-room-title' }, 'Card Room'),
+    h('h1', { class: 'ct-room-title' }, 'The Manavault'),
     plaque,
     h('div', { class: 'ct-room-actions' },
       h('button', { class: 'ct-btn', title: 'Sales, trades, and buys: profit and loss', onclick: () => ctx.go('deals') }, '📒 Sales & trades'),

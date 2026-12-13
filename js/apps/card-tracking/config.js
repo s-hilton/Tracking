@@ -1,4 +1,4 @@
-// Fixed lists for Card Tracking (Magic only for now).
+// Fixed lists for The Manavault (Magic only for now).
 
 export const FINISHES = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched foil' };
 export const isShiny = (finish) => finish === 'foil' || finish === 'etched';

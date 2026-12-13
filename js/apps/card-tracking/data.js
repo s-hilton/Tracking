@@ -1,4 +1,4 @@
-// Data for Card Tracking: binders and the cards in them, synced to Supabase.
+// Data for The Manavault: binders and the cards in them, synced to Supabase.
 //
 //   binders  the binders on the shelves, in your order (position)
 //            and their layout: rows × cols pockets a page, how many pages.

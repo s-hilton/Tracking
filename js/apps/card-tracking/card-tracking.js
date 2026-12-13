@@ -1,4 +1,4 @@
-// Card Tracking: Magic cards kept in binders on the shelves of a card room.
+// The Manavault (app id card-tracking): Magic cards kept in binders on the shelves of a card room.
 // Self-contained: this folder + supabase/migrations/*_card_binders.sql.
 //
 //   config.js     finishes, grading, binder colours
@@ -34,7 +34,7 @@ STORES.forEach((store) => store.subscribe(announce));
 
 export default {
   id: 'card-tracking',
-  name: 'Card Tracking',
+  name: 'The Manavault',
   icon: '🃏',
   color: '#3b2314',
   size: { w: 1100, h: 740 },
