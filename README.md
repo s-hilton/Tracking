@@ -101,11 +101,12 @@ js/apps/land-search/         the Land Search app (inside Astra Retrieval): gover
                                 sources.js (Census TIGERweb + OpenStreetMap), contacts.js (Wikidata), config.js, geo.js
                                 ⇄ supabase/migrations/*_land_sites*.sql
 js/apps/card-tracking/        the Card Tracking app: card-tracking.js (entry), shelves.js (the room and its binders),
-                                binder.js (binder pages, the card editor), finder.js (adding cards from Scryfall),
-                                sheet.js (the spreadsheet), deals.js (the sales & trades ledger),
+                                binder.js (binder pages, the card editor, copies with their own details),
+                                graded.js (the graded case: every graded card, in binders or not),
+                                finder.js (adding cards from Scryfall), sheet.js (the spreadsheet), deals.js (the sales & trades ledger),
                                 scryfall.js (names, printings, searches, prices),
                                 textures.js (wood, wallpaper, leather, felt drawn as SVG), parts.js, data.js, config.js
-                                ⇄ supabase/migrations/*_card_binders.sql, *_card_deals.sql
+                                ⇄ supabase/migrations/*_card_binders.sql, *_card_deals.sql, *_card_case_and_condition.sql
 js/folder.js                  createFolder() helper used by folders
 js/todos.js                   the dashboard's to-do sticky note (gathers every app's todos())
 js/intents.js                 open an app at a particular record (used by the sticky note)
