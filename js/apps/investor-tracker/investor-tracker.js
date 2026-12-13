@@ -13,7 +13,7 @@
 // the next round's pipeline offers to carry them over.
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
-import { load, save } from '../../storage.js';
+import { loadSetting as load, saveSetting as save } from '../../synced.js';
 import { STORES, dueFollowUps, staleOutreach, updatesDue, completeFollowUp, markUpdateSent, firmName, roundName, daysSince, todayIso } from './data.js';
 import { UPDATE_EVERY_DAYS } from './config.js';
 import { pipeline } from './views/pipeline.js';

@@ -15,7 +15,7 @@
 //   contacts.js           websites, phones and leadership (Wikidata)
 //   config.js, geo.js, leaflet.js
 import { h, loadStyles } from '../../ui.js';
-import { load, save } from '../../storage.js';
+import { loadSetting as load, saveSetting as save } from '../../synced.js';
 import { onIntent } from '../../intents.js';
 import { sites, dueFollowUps, completeFollowUp, daysLate } from './data.js';
 import { pipelineView } from './pipeline-view.js';

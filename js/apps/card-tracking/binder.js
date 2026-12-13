@@ -7,7 +7,7 @@ import { h } from '../../ui.js';
 import { FINISHES, GRADING, GRADERS, binderColor, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, outLine, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
 } from './data.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
@@ -47,7 +47,17 @@ export function binderView(ctx) {
         stat('Shipping', money(t.shipping)),
         t.gain != null ? stat('Gain', signedMoney(t.gain), t.gain >= 0 ? 'up' : 'down') : null,
         stat('To complete', money(t.toComplete))),
+      overlapNote(ctx, binder),
       layout === 'sheet' ? sheet(ctx, list, { binder }) : pages(ctx, binder, list)));
+}
+
+// Two cards in one pocket: offer to move the extras to the end.
+function overlapNote(ctx, binder) {
+  const extra = overlaps(binder.id);
+  if (!extra.length) return null;
+  return h('div', { class: 'ct-overlap', role: 'status' },
+    h('span', {}, `${extra.length} card${extra.length === 1 ? ' shares a pocket' : 's share pockets'} with another card, so ${extra.length === 1 ? 'it' : 'they'} can't all show on the pages.`),
+    h('button', { class: 'ct-btn small gold', onclick: () => { const n = fixOverlaps(binder.id); ctx.note = `Moved ${n} card${n === 1 ? '' : 's'} to empty pockets after the last card.`; ctx.refresh(); } }, 'Move them after the last card'));
 }
 
 // "↻ Prices": today's TCGplayer market prices from Scryfall for every card.

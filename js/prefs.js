@@ -1,4 +1,4 @@
-import { load, save } from './storage.js';
+import { loadSetting, saveSetting, onSetting } from './synced.js';
 
 export const WALLPAPERS = {
   aurora: 'radial-gradient(at 15% 20%, #4f46e5 0, transparent 50%), radial-gradient(at 85% 25%, #db2777 0, transparent 45%), radial-gradient(at 50% 95%, #0891b2 0, transparent 55%), linear-gradient(#0b1020, #0b1020)',
@@ -13,13 +13,16 @@ export const ACCENTS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '
 
 const DEFAULTS = { theme: 'auto', wallpaper: 'aurora', accent: ACCENTS[0] };
 
-let prefs = { ...DEFAULTS, ...load('prefs', {}) };
+let prefs = { ...DEFAULTS, ...loadSetting('prefs', {}) };
+
+// Changed on another device: show it here too.
+onSetting('prefs', (value) => { prefs = { ...DEFAULTS, ...value }; applyPrefs(); window.dispatchEvent(new Event('prefs-changed')); });
 
 export const getPrefs = () => prefs;
 
 export function setPrefs(patch) {
   prefs = { ...prefs, ...patch };
-  save('prefs', prefs);
+  saveSetting('prefs', prefs);
   applyPrefs();
 }
 
