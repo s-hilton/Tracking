@@ -9,13 +9,15 @@ import { loadSetting, saveSetting } from '../../synced.js';
 import { FINISHES, GRADING, GRADERS, CONDITIONS, GAMES, binderColor, isShiny, gameOf, finishesOf, finishName } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
-  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
+  duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel, dexNo,
 } from './data.js';
+import { dexPrintings } from './pokemon.js';
 import { finder } from './finder.js';
 import { sheet } from './sheet.js';
 import { panel, field, options, link, fill, cardFace, manaSymbols, photoButton, isOwnPhoto } from './parts.js';
 import { editBinder } from './shelves.js';
 import { editDeal } from './deals.js';
+import { checkOnOpen, dexBar } from './dex.js';
 import { refreshPrices, refreshing, sourceFor, sourceName, langTag } from './sources.js';
 
 export function binderView(ctx) {
@@ -23,6 +25,7 @@ export function binderView(ctx) {
   const binder = binders.get(state.binderId);
   if (!binder) { queueMicrotask(() => ctx.go('room')); return h('div'); }
   if (isCase(binder)) { queueMicrotask(() => ctx.go('graded')); return h('div'); }
+  checkOnOpen(ctx, binder);
   const list = slotsIn(binder.id);
   const t = totals(list);
   const layout = state.layout === 'sheet' ? 'sheet' : 'pages';
@@ -56,6 +59,7 @@ export function binderView(ctx) {
         shown.gain && t.gain != null ? stat('Gain', signedMoney(t.gain), t.gain >= 0 ? 'up' : 'down') : null,
         stat('To complete', money(t.toComplete)),
         statPicker(ctx, shown)),
+      dexBar(ctx, binder),
       overlapNote(ctx, binder),
       layout === 'sheet' ? sheet(ctx, list, { binder }) : pages(ctx, binder, list)));
 }
@@ -282,6 +286,7 @@ function pocket(ctx, binder, slot, pos) {
   const badges = [
     count > 1 ? h('span', { class: 'ct-badge copies', title: stack.length > 1 ? `${count} copies in this pocket, each with its own details: click to see them` : `${count} copies (${count - 1} duplicate${count > 2 ? 's' : ''})` }, `×${count}`) : null,
     count <= 1 && slot.owned && dupes ? h('span', { class: 'ct-badge copies', title: `Also in: ${twinsOf(slot).map((s) => binders.get(s.binderId)?.name).join(', ')}` }, 'Dupe') : null,
+    slot.dex ? h('span', { class: 'ct-badge dex', title: `Pokédex ${dexNo(slot.dex)}` }, dexNo(slot.dex)) : null,
     slot.signed ? h('span', { class: 'ct-badge signed', title: 'Signed' }, '✍') : null,
     slot.onDisplay ? h('span', { class: 'ct-badge display', title: 'On display' }, '★') : null,
     slot.grading === 'submitted' ? h('span', { class: 'ct-badge grading', title: `Sent to ${slot.grader || 'grading'}` }, `⏳ ${slot.grader}`.trim()) : null,
@@ -395,7 +400,9 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
     printBox.hidden = false;
     printBox.replaceChildren(h('p', { class: 'ct-dim small' }, 'Loading printings…'));
     try {
-      const list = await sourceFor(gameOf(d)).printingsOf(d.name);
+      // A Pokédex card: every card of that Pokémon (any name: Pikachu, Pikachu V, Pikachu ex …).
+      const list = d.dex ? await dexPrintings(d.dex) : await sourceFor(gameOf(d)).printingsOf(d.name);
+      if (!list.length) { printBox.replaceChildren(h('p', { class: 'ct-dim small' }, 'No other printings found.')); return; }
       printBox.replaceChildren(...list.map((p) => h('button', {
         type: 'button', class: `ct-find-card small${p.scryfallId === d.scryfallId ? ' on' : ''}`, title: `${p.setName} #${p.collectorNumber}${p.variant ? ` · ${p.variant}` : ''}`,
         onclick: () => {
@@ -411,7 +418,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
         },
       }, h('img', { src: p.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }), h('span', { class: 'ct-find-set' }, `${p.setCode.toUpperCase()} #${p.collectorNumber}`), h('span', { class: `ct-find-variant${p.variant ? '' : ' regular'}` }, p.variant || 'Regular'), h('span', { class: 'ct-find-price' }, money(priceFor(p.prices, p.finishes[0]))))));
     } catch (err) { printBox.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach ${sourceName(gameOf(d))}: ${err.message}`)); }
-  } }, 'Change printing');
+  } }, d.dex ? `Choose the exact card (every ${dexNo(d.dex)} card)` : 'Change printing');
   const setText = () => [
     d.setName, d.setCode || d.collectorNumber ? `${(d.setCode ?? '').toUpperCase()} #${d.collectorNumber}`.trim() : '', d.releaseYear, d.variant, langTag(d),
     d.scryfallId ? '' : 'added by hand',
@@ -522,4 +529,6 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
       onclick: () => { ctx.host.querySelector('.ct-overlay')?.remove(); editDeal(ctx, { kind: 'sale', cardsOut: [outLine(slot)] }); },
     }, '💵 Sell or trade…') : null,
   }, { wide: true });
+  // A Pokédex spot you haven't filled yet: show every card of that Pokémon to choose from.
+  if (d.dex && !d.owned) changePrinting.click();
 }

@@ -298,3 +298,60 @@ export async function latest(ids, onProgress) {
   });
   return found;
 }
+
+// ---- Pokédex ------------------------------------------------------------------------------
+// How many Pokémon the Pokédex has: the highest Pokédex number with cards. It's kept on this
+// device, and each check asks TCGdex about the next few numbers, so new Pokémon show up as soon
+// as their cards are out. TCGdex can't be asked for "everything above N", so it goes one by one.
+const DEX_KEY = 'webtop:cards:pokedex-size';
+const DEX_FLOOR = 1025; // Pecharunt, the last of Scarlet and Violet
+export const dexKnown = () => {
+  try { return Math.max(DEX_FLOOR, JSON.parse(localStorage.getItem(DEX_KEY) ?? '0') || 0); } catch { return DEX_FLOOR; }
+};
+let dexAsk = null;
+export function dexSize() {
+  dexAsk ??= (async () => {
+    let size = dexKnown();
+    // Two numbers in a row with no cards means we've reached the end.
+    for (let n = size + 1, misses = 0; misses < 2; n += 1) {
+      const list = await call('en', `/cards?dexId=eq:${n}`);
+      if (list?.length) { size = n; misses = 0; } else misses += 1;
+    }
+    try { localStorage.setItem(DEX_KEY, JSON.stringify(size)); } catch { /* fine */ }
+    return size;
+  })().finally(() => { dexAsk = null; });
+  return dexAsk;
+}
+
+// The printed cards of one Pokémon, by Pokédex number → [lang, brief].
+async function dexBriefs(n, langs) {
+  const lists = await Promise.all(langs.map(async (lang) => {
+    const [list] = await Promise.all([call(lang, `/cards?dexId=eq:${n}`).catch(() => []), allSets(lang).catch(() => [])]);
+    return paper(lang, list).map((c) => [lang, c]);
+  }));
+  return lists.flat();
+}
+
+// A random English card of each Pokémon, for filling a Pokédex binder: onCard(n, draft) as
+// each arrives (draft is null when TCGdex has none for that number).
+export async function dexFill(numbers, onCard, onProgress) {
+  const rate = await eurToUsd();
+  await eachAtOnce(numbers, async (n) => {
+    const briefs = (await dexBriefs(n, ['en'])).filter(([, c]) => c.image);
+    let card = null;
+    // A few tries, in case a card's page is missing.
+    for (let i = 0; i < 3 && !card && briefs.length; i += 1) {
+      const [lang, c] = briefs[Math.floor(Math.random() * briefs.length)];
+      card = await fullCard(keyOf(lang, c.id)).catch(() => null);
+    }
+    if (card) await releaseOf(keyOf('en', card.set?.id ?? ''));
+    onCard(n, card ? { ...draft(card, dates[keyOf('en', card.set?.id ?? '')] ?? '', rate), dex: n } : null);
+  }, onProgress);
+}
+
+// Every card of one Pokémon, in the languages you're looking in, newest first (for choosing
+// the exact card for a Pokédex pocket).
+export async function dexPrintings(n, onProgress) {
+  const list = await dexBriefs(n, languages());
+  return drafts(list.map(([lang, c]) => keyOf(lang, c.id)), onProgress);
+}
