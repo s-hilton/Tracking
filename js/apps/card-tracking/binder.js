@@ -167,18 +167,50 @@ function zoomable(content) {
     box.scrollLeft += after.left + px * cur - ax;
     scroller.scrollTop += after.top + py * cur - ay;
   }
-  // Two fingers: pinch to zoom (one finger still scrolls, which moves you around).
+  // Two fingers: pinch to zoom (one finger still scrolls, which moves you around). While the
+  // fingers move, the spread is only magnified on screen (a transform, quick even with hundreds
+  // of cards); when they lift, it's laid out afresh at the new size, around the same spot.
+  // iPhone Safari's own pinch events (scale) are used where there are any, since they keep
+  // coming even when the pinch starts during a scroll; touches work everywhere else.
   let pinch = null;
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
-  box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { d: spread(e.touches), z: cur }; }, { passive: true });
+  const startPinch = (x, y) => {
+    const r = inner.getBoundingClientRect();
+    pinch = { z: cur, x, y, ox: x - r.left, oy: y - r.top, scale: 1 };
+    inner.style.transformOrigin = `${pinch.ox / cur}px ${pinch.oy / cur}px`;
+  };
+  const movePinch = (scale) => {
+    if (!pinch) return;
+    pinch.scale = clampZoom(pinch.z * scale) / pinch.z;
+    inner.style.transform = `scale(${pinch.scale})`;
+  };
+  const endPinch = () => {
+    if (!pinch) return;
+    const { z, scale, x, y } = pinch;
+    pinch = null;
+    inner.style.transform = '';
+    inner.style.transformOrigin = '';
+    if (Math.abs(scale - 1) > 0.01) setZoom(z * scale, x, y);
+  };
+  let gestures = false; // Safari's pinch events seen: let them drive
+  box.addEventListener('gesturestart', (e) => { e.preventDefault(); gestures = true; startPinch(e.clientX, e.clientY); });
+  box.addEventListener('gesturechange', (e) => { e.preventDefault(); movePinch(e.scale); });
+  box.addEventListener('gestureend', (e) => { e.preventDefault(); endPinch(); });
+  let touchFrom = 0;
+  box.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || gestures) return;
+    touchFrom = spread(e.touches);
+    startPinch(...mid(e.touches));
+  }, { passive: true });
   box.addEventListener('touchmove', (e) => {
-    if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
-    setZoom(pinch.z * (spread(e.touches) / pinch.d), ...mid(e.touches));
+    if (!pinch || gestures || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    movePinch(spread(e.touches) / touchFrom);
   }, { passive: false });
-  box.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
-  box.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari: not the whole page
+  const touchDone = (e) => { if (!gestures && e.touches.length < 2) endPinch(); };
+  box.addEventListener('touchend', touchDone);
+  box.addEventListener('touchcancel', touchDone);
   // ctrl + scroll (and a trackpad pinch) zooms too.
   box.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(cur * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
   new ResizeObserver(() => { if (box.isConnected && zoomPref === 'fit') apply(); }).observe(box);
