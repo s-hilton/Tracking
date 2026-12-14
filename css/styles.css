@@ -689,7 +689,12 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
 @media (min-width: 441px) {
   body.mobile {
     --safe-right: env(safe-area-inset-right, 0px);
-    --rail-w: calc(78px + var(--safe-right));
+    /* The iPhone Duo keeps a column down its right edge for the time and status icons (the
+       right safe area). The rail is that column: as wide as it (at least 78px), with the
+       buttons starting under the status icons. --status-clear is 120px when there is such a
+       column and 0 when there isn't. */
+    --status-clear: calc(min(var(--safe-right), 1px) * 120);
+    --rail-w: max(78px, var(--safe-right));
     --taskbar-h: 0px;
   }
   body.mobile #topbar { right: var(--rail-w); }
@@ -709,7 +714,8 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
     flex-direction: column;
     justify-content: flex-start;
     gap: 6px;
-    padding: calc(var(--safe-top) + 10px) var(--safe-right) calc(12px + var(--safe-bottom)) 0;
+    padding: calc(var(--safe-top) + var(--status-clear) + 10px) 0 calc(12px + var(--safe-bottom));
+    align-items: center;
     border-top: 0;
     border-left: 0.5px solid var(--border);
     backdrop-filter: blur(30px) saturate(1.8);
@@ -757,7 +763,7 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
 }
 /* The cover screen and Split View halves: a slimmer rail, so apps keep their width. */
 @media (min-width: 441px) and (max-width: 599px) {
-  body.mobile { --rail-w: calc(66px + var(--safe-right)); }
+  body.mobile { --rail-w: max(66px, var(--safe-right)); }
   body.mobile #taskbar .tb-btn { width: 58px; }
   body.mobile .tb-label { font-size: 10px; }
 }
