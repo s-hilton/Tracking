@@ -831,14 +831,13 @@ body.mobile.side-status .controls-btn {
   border: 0.5px solid rgba(255, 255, 255, 0.28);
   border-radius: 50%;
   color: #fff;
-  background: rgba(28, 28, 36, 0.55);
-  backdrop-filter: blur(24px) saturate(1.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  /* Solid, not blurred: a blur over scrolling content makes iPhone redraw it every frame. */
+  background: rgba(30, 30, 38, 0.88);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   transition: transform 0.15s, background-color 0.15s;
 }
 body.mobile.side-status .controls-btn:active,
-body.mobile.side-status .controls-btn[aria-expanded="true"] { transform: scale(0.94); background: rgba(28, 28, 36, 0.75); }
+body.mobile.side-status .controls-btn[aria-expanded="true"] { transform: scale(0.94); background: rgba(44, 44, 54, 0.95); }
 .controls-btn svg { width: 24px; height: 24px; fill: currentColor; }
 .controls-btn .badge { top: -2px; right: -2px; transform: none; }
 

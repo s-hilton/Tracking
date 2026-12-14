@@ -711,6 +711,8 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-zoombox { overflow-x: auto; overflow-y: hidden; touch-action: pan-x pan-y; overscroll-behavior-x: contain; padding-bottom: 4px; }
 .ct-zoom-inner { display: grid; gap: 26px; width: max-content; margin: 0 auto; }
 .ct-zoom-inner .ct-spread { max-width: none; }
+/* With every page showing, spreads out of view aren't drawn until you scroll to them. */
+.ct-zoom-inner .ct-spread + .ct-spread { content-visibility: auto; contain-intrinsic-size: auto 640px; }
 .ct-zoom { display: inline-flex; align-items: center; gap: 4px; }
 .ct-zoom .ct-btn.small { min-width: 34px; padding: 5px 9px; font-size: 15px; }
 .ct-zoom-pct { min-width: 48px; padding: 4px; border: 0; background: none; color: var(--parchment); font: 600 13px var(--body); font-variant-numeric: tabular-nums; cursor: pointer; }

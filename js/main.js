@@ -192,11 +192,12 @@ function fitHeight() {
     // describe something else (an external display, Split View), so the page's height wins.
     if (real > page && real - page <= 160) height = real;
   }
-  document.documentElement.style.setProperty('--app-h', `${Math.round(height)}px`);
+  // Only when it changes: setting it restyles the whole page, which is slow with a full binder.
+  const value = `${Math.round(height)}px`;
+  if (value !== appHeight) { appHeight = value; document.documentElement.style.setProperty('--app-h', value); }
 }
+let appHeight = '';
 fitHeight();
-window.addEventListener('resize', fitHeight);
-window.visualViewport?.addEventListener('resize', fitHeight);
 window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
 
 // ---- iPhone Duo: a status column and one Controls button ---------------------------
@@ -254,6 +255,16 @@ function syncMode() {
   document.body.classList.toggle('side-status', hasSideColumn());
   wm.fit();
 }
+// Rotating, folding, and unfolding change the window's size; anything else firing a resize
+// (zooming the page, the keyboard) needn't re-lay out everything.
+let lastSize = `${innerWidth}x${innerHeight}`;
+function onResize() {
+  fitHeight();
+  const size = `${innerWidth}x${innerHeight}`;
+  if (size === lastSize) return;
+  lastSize = size;
+  syncMode();
+}
 
 $('#btn-launcher').addEventListener('click', toggleLauncher);
 $('#btn-controls').addEventListener('click', toggleControls);
@@ -268,7 +279,7 @@ $('#desktop').addEventListener('pointerdown', hideOverlays);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideOverlays(); });
 
 mobileQuery.addEventListener('change', syncMode);
-window.addEventListener('resize', () => { fitHeight(); syncMode(); });
+window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(syncMode, 300));
 window.addEventListener('auth-changed', () => {
   closeProtectedApps();

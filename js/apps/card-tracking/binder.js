@@ -145,9 +145,12 @@ function zoomable(content) {
     return Math.min(1, Math.max(0.25, Math.min(wide, tall)));
   };
   function apply() {
-    if (!natural) { inner.style.zoom = 1; natural = inner.offsetWidth; naturalH = inner.offsetHeight; }
-    cur = zoomPref === 'fit' ? fit() : clampZoom(zoomPref);
-    inner.style.zoom = cur;
+    // One spread's size at full size (with every page showing, the fit is still one spread tall).
+    if (!natural) { inner.style.zoom = 1; natural = inner.offsetWidth; naturalH = (inner.firstElementChild ?? inner).offsetHeight; }
+    const next = zoomPref === 'fit' ? fit() : clampZoom(zoomPref);
+    // Only lay the pages out again when the zoom really changes.
+    if (next !== cur || String(inner.style.zoom) !== String(next)) inner.style.zoom = next;
+    cur = next;
     pct.textContent = `${Math.round(cur * 100)}%`;
     bar.classList.toggle('fitted', zoomPref === 'fit');
   }
@@ -197,18 +200,25 @@ function zoomable(content) {
   box.addEventListener('gesturestart', (e) => { e.preventDefault(); gestures = true; startPinch(e.clientX, e.clientY); });
   box.addEventListener('gesturechange', (e) => { e.preventDefault(); movePinch(e.scale); });
   box.addEventListener('gestureend', (e) => { e.preventDefault(); endPinch(); });
+  // The finger-move listener is only there while two fingers are down: a blocking listener
+  // makes every one-finger scroll wait on the page.
   let touchFrom = 0;
+  const onPinchMove = (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    movePinch(spread(e.touches) / touchFrom);
+  };
   box.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 2 || gestures) return;
     touchFrom = spread(e.touches);
     startPinch(...mid(e.touches));
+    box.addEventListener('touchmove', onPinchMove, { passive: false });
   }, { passive: true });
-  box.addEventListener('touchmove', (e) => {
-    if (!pinch || gestures || e.touches.length !== 2) return;
-    if (e.cancelable) e.preventDefault();
-    movePinch(spread(e.touches) / touchFrom);
-  }, { passive: false });
-  const touchDone = (e) => { if (!gestures && e.touches.length < 2) endPinch(); };
+  const touchDone = (e) => {
+    if (gestures || e.touches.length >= 2) return;
+    box.removeEventListener('touchmove', onPinchMove);
+    endPinch();
+  };
   box.addEventListener('touchend', touchDone);
   box.addEventListener('touchcancel', touchDone);
   // ctrl + scroll (and a trackpad pinch) zooms too.
