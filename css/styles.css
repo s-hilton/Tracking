@@ -698,19 +698,23 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
     --taskbar-h: 0px;
   }
   body.mobile #topbar { right: var(--rail-w); }
+  /* Sized from --app-h (main.js: the real screen height), not the page's bottom edge, so the
+     dashboard reaches the bottom of the screen even when iOS reports a stale, shorter page. */
   body.mobile #desktop,
-  body.mobile .switcher { right: var(--rail-w); }
+  body.mobile .switcher { right: var(--rail-w); bottom: auto; height: calc(var(--app-h, 100dvh) - var(--top)); }
   body.mobile #desktop { padding-right: 0; }
+  /* Apps run to the bottom edge, under the home indicator, as Apple's own apps do; their
+     pages scroll, so nothing is stuck beneath it. */
   body.mobile .window,
   body.mobile .window.maximized { width: calc(100% - env(safe-area-inset-left, 0px)); }
 
   body.mobile #taskbar {
     top: 0;
-    bottom: 0;
+    bottom: auto;
+    height: var(--app-h, 100dvh);
     left: auto;
     right: 0;
     width: var(--rail-w);
-    height: auto;
     flex-direction: column;
     justify-content: flex-start;
     gap: 6px;
@@ -757,9 +761,9 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
     top: calc(var(--top) + 10px);
     bottom: auto;
     width: min(440px, calc(100vw - var(--rail-w) - 20px));
-    max-height: calc(100dvh - var(--top) - var(--safe-bottom) - 20px);
+    max-height: calc(var(--app-h, 100dvh) - var(--top) - var(--safe-bottom) - 20px);
   }
-  body.mobile .toast { right: calc(var(--rail-w) + 16px); bottom: calc(var(--safe-bottom) + 16px); }
+  body.mobile .toast { right: calc(var(--rail-w) + 16px); bottom: auto; top: calc(var(--app-h, 100dvh) - var(--safe-bottom) - 16px); translate: 0 -100%; }
 }
 /* The cover screen and Split View halves: a slimmer rail, so apps keep their width. */
 @media (min-width: 441px) and (max-width: 599px) {
