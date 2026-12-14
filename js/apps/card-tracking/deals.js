@@ -13,12 +13,12 @@
 // after the last card in a binder. While a deal is waiting (not paid yet, cards not here
 // yet) incoming cards sit in grey; they colour in when you mark it done.
 import { h } from '../../ui.js';
-import { FINISHES } from './config.js';
+import { GAMES, gameOf, finishName } from './config.js';
 import {
   deals, binders, slots, allBinders, allDeals, money, signedMoney, dealMath, dealTotals, saveDeal, removeDeal,
   outLine, inLine, ownedMatching, wantsFor, today, placeLabel,
 } from './data.js';
-import { cardNames, printingsOf } from './scryfall.js';
+import { sourceFor, sourceName } from './sources.js';
 import { panel, field, fill } from './parts.js';
 
 export const KINDS = { sale: 'Sale', trade: 'Trade', buy: 'Buy' };
@@ -28,7 +28,7 @@ const VENUES = ['TCGplayer', 'eBay', 'Card Kingdom', 'Mana Pool', 'Cardmarket', 
 const toneOf = (n) => (n == null ? '' : n >= 0 ? 'up' : 'down');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const cardText = (c) => `${c.name}${Number(c.qty) > 1 ? ` ×${c.qty}` : ''}`;
-const printing = (c) => [c.setCode?.toUpperCase(), c.collectorNumber ? `#${c.collectorNumber}` : '', FINISHES[c.finish] && c.finish !== 'nonfoil' ? FINISHES[c.finish] : ''].filter(Boolean).join(' ');
+const printing = (c) => [c.setCode?.toUpperCase(), c.collectorNumber ? `#${c.collectorNumber}` : '', c.finish && !['nonfoil', 'normal'].includes(c.finish) ? finishName(c.finish) : ''].filter(Boolean).join(' ');
 
 // ---- The ledger page ----------------------------------------------------------------
 export function ledgerView(ctx) {
@@ -151,6 +151,19 @@ export function editDeal(ctx, start = {}) {
   d.cardsIn ??= [];
   const locked = Boolean(d.applied); // the binders already changed: cards can't be added or taken away
   ctx.state.dealBinder ??= allBinders()[0]?.id ?? '';
+  // Which game's cards the lookups search: the receiving binder's, until you switch it.
+  let game = gameOf(binders.get(ctx.state.dealBinder));
+  const gameSegs = new Set();
+  const gameSeg = (onSwitch) => {
+    const seg = h('div', { class: 'ct-seg small', role: 'group', 'aria-label': 'Game' });
+    const draw = () => fill(seg, ...Object.entries(GAMES).map(([g, x]) => h('button', {
+      type: 'button', class: game === g ? 'on' : '', 'aria-pressed': String(game === g),
+      onclick: () => { if (game === g) return; game = g; gameSegs.forEach((f) => f()); onSwitch(); },
+    }, x.name)));
+    gameSegs.add(draw); draw();
+    return seg;
+  };
+  const firstPrice = (card) => Object.values(card.prices ?? {}).find((v) => v != null);
 
   const kindBox = h('div');
   const outBox = h('section', { class: 'ct-deal-sec' });
@@ -246,10 +259,10 @@ export function editDeal(ctx, start = {}) {
         h('tbody', {}, ...d.cardsIn.map((c) => h('tr', {},
           h('td', {}, thumb(c)),
           h('td', {}, h('div', { class: 'ct-strong' }, c.name), h('div', { class: 'ct-dim small' }, [c.setCode?.toUpperCase(), c.collectorNumber ? `#${c.collectorNumber}` : '', c.variant].filter(Boolean).join(' '))),
-          h('td', {}, locked ? (FINISHES[c.finish] ?? c.finish) : h('select', {
+          h('td', {}, locked ? finishName(c.finish) : h('select', {
             class: 'ct-input ct-find-small', 'aria-label': `Finish of ${c.name}`,
             onchange: (e) => { c.finish = e.target.value; const p = c.prices?.[c.finish]; if (p != null) { c.value = p; drawIn(); } drawSummary(); },
-          }, ...(c.finishes?.length ? c.finishes : ['nonfoil']).map((f) => h('option', { value: f, selected: f === c.finish }, FINISHES[f] ?? f)))),
+          }, ...(c.finishes?.length ? c.finishes : [c.finish || 'nonfoil']).map((f) => h('option', { value: f, selected: f === c.finish }, finishName(f))))),
           h('td', { class: 'ct-num' }, locked ? String(c.qty) : h('input', {
             class: 'ct-input ct-mini', type: 'number', min: 1, step: 1, value: c.qty, 'aria-label': `How many ${c.name}`,
             onchange: (e) => { c.qty = Math.max(1, Math.round(Number(e.target.value) || 1)); e.target.value = c.qty; drawSummary(); },
@@ -260,8 +273,10 @@ export function editDeal(ctx, start = {}) {
   }
 
   function inPicker() {
-    // Your wants (grey cards) matching what you type, then Scryfall names.
-    const input = h('input', { class: 'ct-input', type: 'search', placeholder: 'Type a card name: your wants first, then every card on Scryfall', autocomplete: 'off', 'aria-label': 'Find a card you got' });
+    // Your wants (grey cards) matching what you type, then card names from Scryfall or TCGdex.
+    const input = h('input', { class: 'ct-input', type: 'search', placeholder: '', autocomplete: 'off', 'aria-label': 'Find a card you got' });
+    const hint = () => { input.placeholder = `Type a card name: your wants first, then every ${GAMES[game].name} card on ${sourceName(game)}`; };
+    hint();
     const list = h('ul', { class: 'ct-find-suggest ct-deal-suggest', hidden: true });
     const prints = h('div', { class: 'ct-deal-prints' });
     let ticket = 0; let timer = 0;
@@ -270,21 +285,24 @@ export function editDeal(ctx, start = {}) {
     const fromPrinting = (card) => {
       const line = inLine(card);
       const want = wantsFor(line).find((s) => !d.cardsIn.some((c) => c.dest === `want:${s.id}`));
-      line.dest = want ? `want:${want.id}` : ctx.state.dealBinder ? `binder:${ctx.state.dealBinder}` : '';
+      // The last binder you chose, if it's for this game; else the first binder that is.
+      const last = binders.get(ctx.state.dealBinder);
+      const home = last && last.kind !== 'case' && gameOf(last) === gameOf(card) ? last.id : allBinders().find((x) => x.kind !== 'case' && gameOf(x) === gameOf(card))?.id ?? ctx.state.dealBinder;
+      line.dest = want ? `want:${want.id}` : home ? `binder:${home}` : '';
       addLine(line);
     };
     const pickName = async (name) => {
       list.hidden = true; input.value = name;
       fill(prints, h('p', { class: 'ct-dim small' }, `Finding every printing of ${name}…`));
       try {
-        const found = await printingsOf(name);
+        const found = await sourceFor(game).printingsOf(name);
         fill(prints, h('p', { class: 'ct-dim small' }, `${name}: pick the printing (newest first).`),
           h('div', { class: 'ct-deal-print-row' }, ...found.map((card) => h('button', { type: 'button', class: 'ct-deal-print', title: `${card.setName} #${card.collectorNumber}`, onclick: () => fromPrinting(card) },
             card.imageUrl ? h('img', { src: card.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('span', { class: 'ct-face-blank' }, card.name),
             h('span', { class: 'small' }, `${card.setCode.toUpperCase()} #${card.collectorNumber}`),
             h('span', { class: `ct-find-variant${card.variant ? '' : ' regular'}` }, card.variant || 'Regular'),
-            h('span', { class: 'ct-dim small' }, money(card.prices?.nonfoil ?? card.prices?.foil ?? card.prices?.etched))))));
-      } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
+            h('span', { class: 'ct-dim small' }, money(firstPrice(card)))))));
+      } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach ${sourceName(game)}: ${err.message}`)); }
     };
     input.addEventListener('input', () => {
       clearTimeout(timer);
@@ -301,19 +319,20 @@ export function editDeal(ctx, start = {}) {
       drawList([]);
       timer = setTimeout(async () => {
         const mine = ++ticket;
-        try { const names = (await cardNames(input.value)).slice(0, 8); if (mine === ticket) drawList(names); } catch { /* offline: wants still show */ }
+        try { const names = (await sourceFor(game).cardNames(input.value)).slice(0, 8); if (mine === ticket) drawList(names); } catch { /* offline: wants still show */ }
       }, 200);
     });
     input.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 150));
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) pickName(input.value.trim()); } });
-    return h('div', { class: 'ct-deal-pick' }, h('div', { class: 'ct-find-box' }, input, list), prints);
+    const seg = gameSeg(() => { hint(); fill(prints); list.hidden = true; });
+    return h('div', { class: 'ct-deal-pick' }, h('div', { class: 'ct-find-row small' }, seg), h('div', { class: 'ct-find-box' }, input, list), prints);
   }
 
-  // A small Scryfall lookup (name → printing) for cards going out that aren't in a binder.
+  // A small Scryfall or TCGdex lookup (name → printing) for cards going out that aren't in a binder.
   function scryfallPicker(onPick, label) {
     const box = h('div', { class: 'ct-deal-scry' });
     const open = () => {
-      const input = h('input', { class: 'ct-input', type: 'search', placeholder: 'Card name', autocomplete: 'off', 'aria-label': 'Card name on Scryfall' });
+      const input = h('input', { class: 'ct-input', type: 'search', placeholder: 'Card name', autocomplete: 'off', 'aria-label': 'Card name to look up' });
       const list = h('ul', { class: 'ct-find-suggest ct-deal-suggest', hidden: true });
       const prints = h('div', { class: 'ct-deal-prints' });
       let timer = 0;
@@ -321,25 +340,25 @@ export function editDeal(ctx, start = {}) {
         list.hidden = true; input.value = name;
         fill(prints, h('p', { class: 'ct-dim small' }, 'Finding printings…'));
         try {
-          const found = await printingsOf(name);
+          const found = await sourceFor(game).printingsOf(name);
           fill(prints, h('div', { class: 'ct-deal-print-row' }, ...found.map((card) => h('button', { type: 'button', class: 'ct-deal-print', onclick: () => { onPick(card); fill(prints); input.value = ''; } },
             card.imageUrl ? h('img', { src: card.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('span', { class: 'ct-face-blank' }, card.name),
             h('span', { class: 'small' }, `${card.setCode.toUpperCase()} #${card.collectorNumber}`),
             h('span', { class: `ct-find-variant${card.variant ? '' : ' regular'}` }, card.variant || 'Regular')))));
-        } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
+        } catch (err) { fill(prints, h('p', { class: 'ct-error' }, `Couldn't reach ${sourceName(game)}: ${err.message}`)); }
       };
       input.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(async () => {
           try {
-            const names = (await cardNames(input.value)).slice(0, 8);
+            const names = (await sourceFor(game).cardNames(input.value)).slice(0, 8);
             list.hidden = !names.length;
             fill(list, names.map((n) => h('li', { onmousedown: (e) => { e.preventDefault(); pick(n); } }, n)));
           } catch { /* offline */ }
         }, 200);
       });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pick(input.value.trim()); } });
-      fill(box, h('div', { class: 'ct-find-box' }, input, list), prints);
+      fill(box, h('div', { class: 'ct-find-row small' }, gameSeg(() => { fill(prints); list.hidden = true; })), h('div', { class: 'ct-find-box' }, input, list), prints);
       input.focus();
     };
     fill(box, h('button', { type: 'button', class: 'ct-link small', onclick: open }, label));

@@ -275,6 +275,7 @@
 .ct-binder-spine.drop-before { box-shadow: -6px 0 0 -2px #f5dfa5, inset 0 0 0 3px rgba(0, 0, 0, 0.18); }
 .ct-binder-spine.drop-after { box-shadow: 6px 0 0 -2px #f5dfa5, inset 0 0 0 3px rgba(0, 0, 0, 0.18); }
 .ct-spine-name { overflow: hidden; max-height: 100px; font: 700 12px var(--display); letter-spacing: 0.05em; white-space: nowrap; text-overflow: ellipsis; writing-mode: vertical-rl; transform: rotate(180deg); }
+.ct-spine-game { padding: 1px 3px; border-radius: 3px; background: #f2c94c; color: #2b1a0d; font: 700 8px var(--body); letter-spacing: 0.04em; }
 .ct-spine-fill { position: absolute; left: 8px; top: 14px; bottom: 26px; width: 3px; border-radius: 2px; background: rgba(0, 0, 0, 0.35); overflow: hidden; display: flex; align-items: flex-end; }
 .ct-spine-fill i { display: block; width: 100%; background: linear-gradient(#fff2b8, #c99d48); }
 .ct-spine-count { font: 600 10px var(--body); color: #f0d896; }
@@ -450,11 +451,6 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
   .ct-binder-spine { width: 46px; height: 128px; }
   .ct-binder-spine:nth-child(n) { height: 128px; }
   .ct-shelf-items { min-height: 128px; padding: 14px 10px 0; }
-  .ct-spread { width: 100%; }
-  .ct-page { grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
-  .ct-spread { grid-template-columns: max-content; padding: 8px; }
-  .ct-spread::before { display: none; }
-  .ct-page { border-radius: 6px !important; gap: 8px; padding: 10px 10px 24px; }
   .ct-body { padding: 10px; }
   .ct-overlay { padding: 6px; }
   .ct-edit { grid-template-columns: 1fr; }
@@ -529,8 +525,6 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-find-list .ct-mana { margin-left: 0; }
 @container (max-width: 760px) {
   .ct-find-type { display: none; }
-  .ct-cover { display: none; }
-  .ct-spread { grid-template-columns: 1fr !important; }
 }
 
 /* ============================ The dog's portrait ============================ */
@@ -697,3 +691,29 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-copy-tab { display: grid; gap: 1px; min-width: 110px; max-width: 240px; padding: 6px 10px; border: 1px solid rgba(214, 178, 106, 0.3); border-radius: 8px; background: rgba(255, 255, 255, 0.04); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ct-copy-tab span { font-size: 12px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ct-copy-tab.on { border-color: var(--brass); background: rgba(214, 178, 106, 0.16); }
+
+/* ============================ Zoom and phones ============================ */
+/* The open binder keeps its real layout (both pages side by side) and is zoomed to fit;
+   pinch or − / + to zoom, and drag to move around. */
+.ct-zoombox { overflow-x: auto; overflow-y: hidden; touch-action: pan-x pan-y; overscroll-behavior-x: contain; padding-bottom: 4px; }
+.ct-zoom-inner { display: grid; gap: 26px; width: max-content; margin: 0 auto; }
+.ct-zoom-inner .ct-spread { max-width: none; }
+.ct-zoom { display: inline-flex; align-items: center; gap: 4px; }
+.ct-zoom .ct-btn.small { min-width: 34px; padding: 5px 9px; font-size: 15px; }
+.ct-zoom-pct { min-width: 48px; padding: 4px; border: 0; background: none; color: var(--parchment); font: 600 13px var(--body); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ct-zoom.fitted .ct-btn:last-child { border-color: var(--brass); color: var(--brass); }
+.ct-finder-fold > summary { display: none; }
+@container (max-width: 760px) {
+  .ct-finder-fold > summary { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--brass-dark); border-radius: 7px; background: rgba(0, 0, 0, 0.3); color: var(--parchment); font-weight: 600; cursor: pointer; list-style: none; }
+  .ct-finder-fold > summary::-webkit-details-marker { display: none; }
+  .ct-finder-fold[open] > summary { margin-bottom: 8px; }
+  .ct-stats { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .ct-stat { flex: 0 0 auto; padding: 5px 10px; }
+  .ct-stat span { font-size: 10px; }
+  .ct-stat strong { font-size: 15px; }
+  .ct-pagenav { flex-wrap: wrap; row-gap: 8px; }
+  .ct-head { position: static; }
+  .ct-head-actions .ct-btn, .ct-head-actions .ct-seg button { padding: 5px 9px; font-size: 13px; }
+  .ct-binder { gap: 14px; }
+  .ct-zoom-inner { gap: 14px; }
+}

@@ -1,10 +1,11 @@
-// Inside a binder: add cards with Scryfall, flip through the pages, or see it as a spreadsheet.
+// Inside a binder: add cards (Scryfall for Magic, TCGdex for Pokémon), flip through the pages, or see it as a spreadsheet.
 // The pages are laid out like the real binder (its rows × columns, its number of pages,
 // page 1 on the right or left). Cards you don't own yet are grey; they colour in once
 // you own them. Drag a card onto another pocket to swap them, or into an empty pocket;
 // click an empty pocket to add cards from there; click a card to edit it.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, CONDITIONS, binderColor, isShiny } from './config.js';
+import { load, save } from '../../storage.js';
+import { FINISHES, GRADING, GRADERS, CONDITIONS, GAMES, binderColor, isShiny, gameOf, finishesOf, finishName } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, removeSlot, placeSlot,
   duplicates, twinsOf, deckNames, priceFor, outLine, overlaps, fixOverlaps, stackOf, addCopy, splitCopies, isCase, gradedCase, CASE_ID, gridOf, pocketMap, lastPocket, pageOf, pocketOnPage, positionOf, placeLabel,
@@ -14,7 +15,7 @@ import { sheet } from './sheet.js';
 import { panel, field, options, link, fill, cardFace, manaSymbols } from './parts.js';
 import { editBinder } from './shelves.js';
 import { editDeal } from './deals.js';
-import { refreshPrices, refreshing, printingsOf } from './scryfall.js';
+import { refreshPrices, refreshing, sourceFor, sourceName } from './sources.js';
 
 export function binderView(ctx) {
   const { state } = ctx;
@@ -39,7 +40,11 @@ export function binderView(ctx) {
           refreshButton(ctx))),
       h('p', { class: 'ct-status', 'aria-live': 'polite' }, ctx.note ?? '')),
     h('div', { class: 'ct-body' },
-      finder(ctx, binder),
+      // On a phone the add-cards box starts folded away, so the pages come first.
+      h('details', {
+        class: 'ct-finder-fold', open: state.finderOpen ?? !narrow(ctx),
+        ontoggle: (e) => { state.finderOpen = e.currentTarget.open; },
+      }, h('summary', {}, '＋ Add cards'), finder(ctx, binder)),
       h('div', { class: 'ct-stats' },
         stat('Cards', `${t.owned} / ${t.cards}`),
         stat('Complete', `${t.pct}%`),
@@ -61,10 +66,10 @@ function overlapNote(ctx, binder) {
     h('button', { class: 'ct-btn small gold', onclick: () => { const n = fixOverlaps(binder.id); ctx.note = `Moved ${n} card${n === 1 ? '' : 's'} to empty pockets after the last card.`; ctx.refresh(); } }, 'Move them after the last card'));
 }
 
-// "↻ Prices": today's TCGplayer market prices from Scryfall for every card.
+// "↻ Prices": today's TCGplayer market prices for every card (from Scryfall and TCGdex).
 export function refreshButton(ctx) {
   const btn = h('button', {
-    class: 'ct-btn', disabled: refreshing(), title: 'Get today\'s TCGplayer market prices (from Scryfall) for every card',
+    class: 'ct-btn', disabled: refreshing(), title: 'Get today\'s TCGplayer market prices for every card (from Scryfall for Magic, TCGdex for Pokémon)',
     onclick: async () => {
       btn.disabled = true;
       const status = ctx.host.querySelector('.ct-status');
@@ -79,6 +84,70 @@ export function refreshButton(ctx) {
     },
   }, refreshing() ? 'Getting prices…' : '↻ Prices');
   return btn;
+}
+
+const narrow = (ctx) => (ctx.host?.clientWidth || window.innerWidth) < 760;
+
+// ---- Zoom ---------------------------------------------------------------------------
+// The open binder can be zoomed: pinch with two fingers (or ctrl + scroll, or − / +), and
+// drag or scroll to move around. "Fit" shows the whole spread in the window. The zoom is
+// kept per device (a phone and a big screen want different sizes).
+const ZOOM_KEY = 'cards:zoom';
+let zoomPref = load(ZOOM_KEY, 'fit'); // 'fit' or a scale (1 = full size)
+const clampZoom = (z) => Math.min(3, Math.max(0.25, z));
+
+function zoomable(content) {
+  const inner = h('div', { class: 'ct-zoom-inner' }, ...content);
+  const box = h('div', { class: 'ct-zoombox' }, inner);
+  const pct = h('button', { type: 'button', class: 'ct-zoom-pct', title: 'Back to full size', onclick: () => setZoom(1) });
+  const bar = h('div', { class: 'ct-zoom', role: 'group', 'aria-label': 'Zoom' },
+    h('button', { type: 'button', class: 'ct-btn small', 'aria-label': 'Zoom out', onclick: () => setZoom(cur / 1.25) }, '−'),
+    pct,
+    h('button', { type: 'button', class: 'ct-btn small', 'aria-label': 'Zoom in', onclick: () => setZoom(cur * 1.25) }, '+'),
+    h('button', { type: 'button', class: 'ct-btn small', title: 'Show the whole spread', onclick: () => { zoomPref = 'fit'; save(ZOOM_KEY, zoomPref); apply(); } }, 'Fit'));
+  let cur = 1;
+  let natural = 0; // the spread's width at full size
+  const fit = () => Math.min(1, Math.max(0.25, (box.clientWidth - 2) / (natural || 1)));
+  function apply() {
+    if (!natural) { inner.style.zoom = 1; natural = inner.offsetWidth; }
+    cur = zoomPref === 'fit' ? fit() : clampZoom(zoomPref);
+    inner.style.zoom = cur;
+    pct.textContent = `${Math.round(cur * 100)}%`;
+    bar.classList.toggle('fitted', zoomPref === 'fit');
+  }
+  // Zoom keeping the point under (x, y) on the screen where it is.
+  function setZoom(z, x, y) {
+    const r = box.getBoundingClientRect();
+    const ax = x ?? r.left + box.clientWidth / 2;
+    const scroller = box.closest('.ct-content') ?? document.scrollingElement;
+    const ay = y ?? (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2;
+    const before = inner.getBoundingClientRect();
+    const px = (ax - before.left) / cur;
+    const py = (ay - before.top) / cur;
+    zoomPref = clampZoom(z);
+    save(ZOOM_KEY, zoomPref);
+    apply();
+    const after = inner.getBoundingClientRect();
+    box.scrollLeft += after.left + px * cur - ax;
+    scroller.scrollTop += after.top + py * cur - ay;
+  }
+  // Two fingers: pinch to zoom (one finger still scrolls, which moves you around).
+  let pinch = null;
+  const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { d: spread(e.touches), z: cur }; }, { passive: true });
+  box.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    setZoom(pinch.z * (spread(e.touches) / pinch.d), ...mid(e.touches));
+  }, { passive: false });
+  box.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
+  box.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari: not the whole page
+  // ctrl + scroll (and a trackpad pinch) zooms too.
+  box.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(cur * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
+  new ResizeObserver(() => { if (box.isConnected && zoomPref === 'fit') apply(); }).observe(box);
+  requestAnimationFrame(() => { if (box.isConnected) apply(); });
+  return { bar, box };
 }
 
 // ---- Pages -------------------------------------------------------------------------
@@ -140,14 +209,18 @@ function pages(ctx, binder, list) {
       h('span', { class: 'ct-page-no' }, page > g.pages ? `Page ${page} · doesn't fit: add pages in settings` : `Page ${page}`));
   };
   const spreadEl = (sp) => h('div', { class: 'ct-spread' }, side(sp[0]), side(sp[1]));
+  const zoom = zoomable((all ? spreads : [spreads[at]]).map(spreadEl));
+  nav.append(zoom.bar);
 
   return h('div', { class: 'ct-binder', style: `--cols:${g.cols};--pocket:${POCKET_WIDTH[Math.max(g.cols, g.rows)] ?? 62}px` },
     nav,
     tabs,
     h('p', { class: 'ct-dim small ct-binder-tip' }, list.length
-      ? 'Grey = still looking for it. Click a card to edit it. Drag a card onto another to swap them, or into an empty pocket. Click an empty pocket to add cards there.'
+      ? (matchMedia('(hover: none)').matches
+        ? 'Grey = still looking for it. Tap a card to edit it, or an empty pocket to add cards there. Pinch to zoom, and drag to move around.'
+        : 'Grey = still looking for it. Click a card to edit it. Drag a card onto another to swap them, or into an empty pocket. Click an empty pocket to add cards there.')
       : 'This binder is empty. Click any pocket to start adding cards there, or use the box above.'),
-    ...(all ? spreads : [spreads[at]]).map(spreadEl));
+    zoom.box);
 }
 
 function pocket(ctx, binder, slot, pos) {
@@ -184,7 +257,7 @@ function pocket(ctx, binder, slot, pos) {
 
   return h('div', {
     class: `ct-pocket${slot.owned ? '' : ' missing'}${stack.length > 1 ? ' stacked' : ''}`, 'data-pos': pos, tabindex: 0, role: 'button', draggable: 'true',
-    title: `${where} · ${slot.name} · ${slot.setName} #${slot.collectorNumber} · ${FINISHES[slot.finish] ?? slot.finish}${slot.owned ? '' : ' · looking for it'} · ${money(slot.marketPrice)}`,
+    title: `${where} · ${slot.name} · ${slot.setName} #${slot.collectorNumber} · ${finishName(slot.finish)}${slot.owned ? '' : ' · looking for it'} · ${money(slot.marketPrice)}`,
     onclick: () => editSlot(ctx, slots.get(slot.id)),
     onkeydown: (e) => { if (e.key === 'Enter') editSlot(ctx, slots.get(slot.id)); },
     ondragstart: (e) => { e.dataTransfer.setData('text/x-slot', slot.id); e.dataTransfer.effectAllowed = 'move'; e.currentTarget.classList.add('dragging'); },
@@ -206,14 +279,14 @@ function pocket(ctx, binder, slot, pos) {
 // The foil button next to the owned button: steps through the finishes this printing
 // comes in (non-foil → foil → etched). Hidden when there's only one finish.
 function foilToggle(slot) {
-  const finishes = (slot.finishes?.length ? slot.finishes : ['nonfoil']).filter((f) => FINISHES[f]);
+  const finishes = slot.finishes?.length ? slot.finishes : [slot.finish || 'nonfoil'];
   if (finishes.length < 2) return null;
   const next = finishes[(finishes.indexOf(slot.finish) + 1) % finishes.length];
   const shiny = isShiny(slot.finish);
   return h('button', {
     type: 'button', class: `ct-foil-toggle${shiny ? ' on' : ''}`,
-    title: `${FINISHES[slot.finish] ?? slot.finish}: click for ${FINISHES[next].toLowerCase()}`,
-    'aria-label': `${slot.name} is ${FINISHES[slot.finish] ?? slot.finish}; make it ${FINISHES[next].toLowerCase()}`,
+    title: `${finishName(slot.finish)}: click for ${finishName(next).toLowerCase()}`,
+    'aria-label': `${slot.name} is ${finishName(slot.finish)}; make it ${finishName(next).toLowerCase()}`,
     onclick: (e) => { e.stopPropagation(); saveSlot({ ...slots.get(slot.id), finish: next }); },
   }, slot.finish === 'etched' ? 'E' : '✦');
 }
@@ -237,7 +310,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
   const check = (key, label, after) => h('label', { class: 'ct-check' }, h('input', { type: 'checkbox', checked: Boolean(d[key]), onchange: (e) => { d[key] = e.target.checked; after?.(); } }), label);
 
   const finishSel = h('select', { class: 'ct-input', onchange: (e) => { d.finish = e.target.value; if (!d.marketManual) { d.marketPrice = priceFor(d.prices, d.finish); market.value = d.marketPrice ?? ''; } drawPreview(); } },
-    ...options(Object.fromEntries((d.finishes?.length ? d.finishes : Object.keys(FINISHES)).map((f) => [f, FINISHES[f] ?? f])), d.finish));
+    ...options(Object.fromEntries((d.finishes?.length ? d.finishes : Object.keys(finishesOf(gameOf(d)))).map((f) => [f, finishName(f)])), d.finish));
   const market = h('input', { class: 'ct-input', type: 'number', step: '0.01', min: 0, value: d.marketPrice ?? '', placeholder: 'from TCGplayer',
     oninput: (e) => { d.marketManual = e.target.value !== ''; d.marketPrice = e.target.value === '' ? priceFor(d.prices, d.finish) : Number(e.target.value); } });
 
@@ -290,7 +363,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
     printBox.hidden = false;
     printBox.replaceChildren(h('p', { class: 'ct-dim small' }, 'Loading printings…'));
     try {
-      const list = await printingsOf(d.name);
+      const list = await sourceFor(gameOf(d)).printingsOf(d.name);
       printBox.replaceChildren(...list.map((p) => h('button', {
         type: 'button', class: `ct-find-card small${p.scryfallId === d.scryfallId ? ' on' : ''}`, title: `${p.setName} #${p.collectorNumber}${p.variant ? ` · ${p.variant}` : ''}`,
         onclick: () => {
@@ -299,13 +372,13 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
           if (!d.marketManual) d.marketPrice = priceFor(p.prices, d.finish);
           d.pricesAt = Date.now();
           printBox.querySelectorAll('.ct-find-card').forEach((b) => b.classList.toggle('on', b === printBox.children[list.indexOf(p)]));
-          fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, FINISHES[f] ?? f])), d.finish));
+          fill(finishSel, options(Object.fromEntries(p.finishes.map((f) => [f, finishName(f)])), d.finish));
           market.value = d.marketPrice ?? '';
           setLine.textContent = setText();
           drawPreview();
         },
       }, h('img', { src: p.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }), h('span', { class: 'ct-find-set' }, `${p.setCode.toUpperCase()} #${p.collectorNumber}`), h('span', { class: `ct-find-variant${p.variant ? '' : ' regular'}` }, p.variant || 'Regular'), h('span', { class: 'ct-find-price' }, money(priceFor(p.prices, p.finishes[0]))))));
-    } catch (err) { printBox.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach Scryfall: ${err.message}`)); }
+    } catch (err) { printBox.replaceChildren(h('p', { class: 'ct-error' }, `Couldn't reach ${sourceName(gameOf(d))}: ${err.message}`)); }
   } }, 'Change printing');
   const setText = () => `${d.setName} · ${d.setCode.toUpperCase()} #${d.collectorNumber}${d.releaseYear ? ` · ${d.releaseYear}` : ''}${d.variant ? ` · ${d.variant}` : ''}`;
   const setLine = h('span', {}, setText());
@@ -315,7 +388,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
   // The copies in this pocket, as tabs.
   const summary = (x) => [
     x.owned ? '' : 'Looking for it',
-    FINISHES[x.finish] ?? x.finish,
+    finishName(x.finish),
     x.condition,
     x.grading === 'graded' ? `${x.grader} ${x.grade}`.trim() : x.grading === 'submitted' ? `At ${x.grader || 'grading'}` : '',
     x.signed ? 'Signed' : '',
@@ -342,7 +415,7 @@ export function editSlot(ctx, slot, { drafts = new Map() } = {}) {
     h('div', { class: 'ct-edit-side' },
       preview,
       h('label', { class: 'ct-own-big' }, h('input', { type: 'checkbox', checked: d.owned, onchange: (e) => { d.owned = e.target.checked; drawPreview(); } }), h('span', {}, 'I own this card')),
-      h('div', { class: 'ct-links' }, link(d.tcgplayerUrl, 'TCGplayer'), link(d.scryfallUri, 'Scryfall'))),
+      h('div', { class: 'ct-links' }, link(d.tcgplayerUrl, 'TCGplayer'), link(d.scryfallUri, sourceName(gameOf(d))))),
     h('div', { class: 'ct-form' },
       copyTabs,
       h('div', { class: 'ct-field wide' }, h('span', {}, 'Printing'), h('div', { class: 'ct-row' }, setLine, d.manaCost ? h('span', { class: 'ct-mana' }, manaSymbols(d.manaCost)) : null, changePrinting), printBox),

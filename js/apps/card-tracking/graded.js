@@ -3,7 +3,7 @@
 // out of a binder. Add a slab straight to the case with the search box; move any card in
 // or out of the case from its editor ("Binder and pocket").
 import { h } from '../../ui.js';
-import { GRADERS, FINISHES } from './config.js';
+import { GRADERS, finishName } from './config.js';
 import { binders, gradedSlots, gradedCase, totals, money, signedMoney, saveSlots, slots, placeLabel, gradeValue, CASE_ID } from './data.js';
 import { finder } from './finder.js';
 import { editSlot, refreshButton } from './binder.js';
@@ -84,12 +84,12 @@ function slabCard(ctx, s) {
   const status = s.grading === 'submitted' ? `Out at ${s.grader || 'grading'}` : s.grading === 'raw' ? 'Not graded yet: click to add its grade' : '';
   return h('button', {
     type: 'button', class: `ct-slab-card${s.grading === 'graded' ? '' : ' pending'}`,
-    title: `${s.name} · ${s.setName} #${s.collectorNumber} · ${FINISHES[s.finish] ?? s.finish}${s.grader ? ` · ${s.grader} ${s.grade}` : ''} · ${where}`,
+    title: `${s.name} · ${s.setName} #${s.collectorNumber} · ${finishName(s.finish)}${s.grader ? ` · ${s.grader} ${s.grade}` : ''} · ${where}`,
     onclick: () => editSlot(ctx, slots.get(s.id)),
   },
   cardFace(s),
   h('span', { class: 'ct-slab-card-name' }, s.name),
-  h('span', { class: 'ct-slab-card-set' }, `${s.setCode.toUpperCase()} #${s.collectorNumber}${s.finish !== 'nonfoil' ? ` · ${FINISHES[s.finish] ?? s.finish}` : ''}${s.signed ? ' · Signed' : ''}`),
+  h('span', { class: 'ct-slab-card-set' }, `${s.setCode.toUpperCase()} #${s.collectorNumber}${!['nonfoil', 'normal'].includes(s.finish) ? ` · ${finishName(s.finish)}` : ''}${s.signed ? ' · Signed' : ''}`),
   status ? h('span', { class: 'ct-slab-card-status' }, status) : null,
   h('span', { class: 'ct-slab-card-where' }, where),
   h('span', { class: 'ct-slab-card-price' }, money(s.marketPrice)));

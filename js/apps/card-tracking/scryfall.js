@@ -1,7 +1,7 @@
 // Scryfall: card names, every printing of a card, Scryfall searches, and
 // TCGplayer market prices (Scryfall's usd / usd_foil / usd_etched are TCGplayer's).
-// Free, no key, called straight from the browser.
-import { slots, saveSlots, priceFor } from './data.js';
+// Free, no key, called straight from the browser. pokemon.js has the same functions for
+// Pokémon; sources.js picks one by game.
 
 const API = 'https://api.scryfall.com';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,6 +67,7 @@ export function draft(card) {
   const face = card.card_faces?.[0] ?? {};
   const finishes = card.finishes?.length ? card.finishes.filter((f) => ['nonfoil', 'foil', 'etched'].includes(f)) : ['nonfoil'];
   return {
+    game: 'mtg',
     scryfallId: card.id,
     oracleId: card.oracle_id ?? face.oracle_id ?? '',
     name: card.name,
@@ -122,42 +123,19 @@ export async function search(query, { maxPages = 4, unique = 'prints' } = {}) {
 }
 
 // ---- Prices ----------------------------------------------------------------------
-let running = false;
-export const refreshing = () => running;
-
-// Fetch today's prices for every card in every binder (75 cards a request).
-// Prices you typed in yourself are left alone.
-export async function refreshPrices(onProgress = () => {}) {
-  if (running) return { updated: 0 };
-  running = true;
-  try {
-    const list = slots.all().filter((s) => s.scryfallId);
-    const ids = [...new Set(list.map((s) => s.scryfallId))];
-    const found = new Map();
-    for (let i = 0; i < ids.length; i += 75) {
-      onProgress(`Getting prices… ${Math.min(i + 75, ids.length)} of ${ids.length}`);
-      const res = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map((id) => ({ id })) }) });
-      for (const card of res?.data ?? []) found.set(card.id, card);
+// Today's prices (and picture and TCGplayer link) for these cards, 75 a request:
+// Map(id → fields).
+export async function latest(ids, onProgress) {
+  const found = new Map();
+  for (let i = 0; i < ids.length; i += 75) {
+    onProgress?.(Math.min(i + 75, ids.length), ids.length);
+    const res = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map((id) => ({ id })) }) });
+    for (const card of res?.data ?? []) {
+      const d = draft(card);
+      found.set(card.id, { prices: d.prices, imageUrl: d.imageUrl, tcgplayerUrl: d.tcgplayerUrl });
     }
-    const changed = [];
-    for (const s of list) {
-      const card = found.get(s.scryfallId);
-      if (!card) continue;
-      const prices = pricesOf(card);
-      changed.push({
-        ...s,
-        prices,
-        pricesAt: Date.now(),
-        marketPrice: s.marketManual ? s.marketPrice : priceFor(prices, s.finish),
-        imageUrl: s.imageUrl || draft(card).imageUrl,
-        tcgplayerUrl: card.purchase_uris?.tcgplayer ?? s.tcgplayerUrl,
-      });
-    }
-    saveSlots(changed);
-    return { updated: changed.length };
-  } finally {
-    running = false;
   }
+  return found;
 }
 
 // ---- Sets --------------------------------------------------------------------------

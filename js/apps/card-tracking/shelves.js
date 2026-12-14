@@ -1,7 +1,7 @@
 // The room: shelves of binders. Make, name, rename, and reorder binders here.
 // Drag a binder to a new spot (any shelf), or use Move left / right in its settings.
 import { h } from '../../ui.js';
-import { BINDER_COLORS, PER_SHELF, GRIDS, binderColor } from './config.js';
+import { BINDER_COLORS, PER_SHELF, GRIDS, GAMES, binderColor, gameOf } from './config.js';
 import { allBinders, shelfBinders, gradedSlots, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals } from './data.js';
 import { panel, field } from './parts.js';
 import { refreshButton } from './binder.js';
@@ -81,7 +81,7 @@ function binderSpine(ctx, binder, index) {
   const el = h('button', {
     class: 'ct-binder-spine', draggable: 'true', 'data-index': index,
     style: `--c:${binderColor(binder)}`,
-    title: `${binder.name}: ${t.owned} of ${t.cards} owned · ${money(t.value)}. Drag to reorder.`,
+    title: `${binder.name} (${GAMES[gameOf(binder)].name}): ${t.owned} of ${t.cards} owned · ${money(t.value)}. Drag to reorder.`,
     onclick: () => ctx.go('binder', { binderId: binder.id }),
     ondragstart: (e) => { e.dataTransfer.setData('text/x-binder', binder.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); },
     ondragend: () => el.classList.remove('dragging'),
@@ -104,6 +104,7 @@ function binderSpine(ctx, binder, index) {
       moveBinder(id, to);
     },
   },
+  gameOf(binder) === 'pokemon' ? h('span', { class: 'ct-spine-game', 'aria-hidden': 'true' }, GAMES.pokemon.short) : null,
   h('span', { class: 'ct-spine-name' }, binder.name || 'Untitled'),
   h('span', { class: 'ct-spine-fill', 'aria-hidden': 'true' }, h('i', { style: `height:${t.pct}%` })),
   h('span', { class: 'ct-spine-count' }, `${t.owned}/${t.cards}`));
@@ -130,6 +131,18 @@ export function editBinder(ctx, existing = null) {
   showPos();
   const order = existing && list.length > 1 ? h('div', { class: 'ct-row' }, left, right, note) : null;
   const count = existing ? slotsIn(existing.id).length : 0;
+
+  // Which game the binder holds: it decides where its cards are looked up (Scryfall or TCGdex).
+  // Fixed once it has cards in it.
+  draft.game = gameOf(draft);
+  const gameSeg = h('div', { class: 'ct-seg', role: 'group', 'aria-label': 'Game' });
+  const drawGame = () => gameSeg.replaceChildren(...Object.entries(GAMES).map(([g, x]) => h('button', {
+    type: 'button', class: draft.game === g ? 'on' : '', 'aria-pressed': String(draft.game === g), disabled: count > 0 && draft.game !== g,
+    onclick: () => { draft.game = g; drawGame(); },
+  }, x.name)));
+  drawGame();
+  const gameBox = h('div', { class: 'ct-row' }, gameSeg,
+    h('span', { class: 'ct-dim small' }, count ? 'It has cards in it, so its game is set.' : 'Magic cards come from Scryfall, and Pokémon cards from TCGdex.'));
 
   // Layout: a preset or your own rows × columns, and the number of pages.
   const layoutNote = h('p', { class: 'ct-dim small ct-layout-note' });
@@ -170,6 +183,7 @@ export function editBinder(ctx, existing = null) {
 
   panel(ctx, existing ? 'Binder settings' : 'New binder', h('div', { class: 'ct-form' },
     field('Name', name, 'wide'),
+    field('Game', gameBox, 'wide'),
     field('Colour', swatches, 'wide'),
     field('Pages and pockets', layout, 'wide'),
     field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { draft.notes = e.target.value; } }, draft.notes), 'wide'),

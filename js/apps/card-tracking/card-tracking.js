@@ -3,12 +3,14 @@
 //
 //   config.js     finishes, grading, binder colours
 //   data.js       synced tables (binders, slots), duplicates, totals, ordering
-//   scryfall.js   names, printings, Scryfall searches, TCGplayer market prices
+//   scryfall.js   Magic: names, printings, Scryfall searches, TCGplayer market prices
+//   pokemon.js    Pokémon: the same from TCGdex
+//   sources.js    picks Scryfall or TCGdex by game; refreshes prices for both
 //   shelves.js    the room: shelves of binders; make, rename, reorder, delete binders
 //   binder.js     inside a binder: pages of pockets (grey until owned), the card editor
 //                 (copies stacked in one pocket each get their own details)
 //   graded.js     the graded case: every graded card, from binders and the case
-//   finder.js     adding cards with Scryfall (a name → its printings, or any search)
+//   finder.js     adding cards (a name → its printings, a search, or a set's checklist)
 //   sheet.js      the spreadsheet, for one binder or every binder
 //   deals.js      the ledger: sales, trades, and buys (profit and loss; binders update to match)
 //   textures.js   the room's wood, wallpaper, leather, and felt (drawn as SVG)
@@ -23,7 +25,7 @@ import { binderView } from './binder.js';
 import { gradedView } from './graded.js';
 import { allView, wireHoverImages } from './sheet.js';
 import { applyTextures } from './textures.js';
-import { refreshPrices, refreshing } from './scryfall.js';
+import { refreshPrices, refreshing } from './sources.js';
 
 loadStyles(new URL('./card-tracking.css', import.meta.url));
 
