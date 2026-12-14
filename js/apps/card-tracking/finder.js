@@ -16,10 +16,10 @@
 // Clicking an empty pocket in the binder aims the next add at that pocket.
 // New cards go in as "looking for" (grey) unless "I own these" is ticked.
 import { h } from '../../ui.js';
-import { RARITIES, GAMES, gameOf, finishesOf, rarityShort } from './config.js';
-import { slotsIn, addToBinder, money, priceFor, gridOf, lastPocket, positionOf, pageOf, pocketOnPage, placeLabel } from './data.js';
-import { sourceFor, sourceName } from './sources.js';
-import { fill, manaSymbols } from './parts.js';
+import { RARITIES, GAMES, gameOf, finishesOf, finishName, rarityShort } from './config.js';
+import { slotsIn, addToBinder, money, priceFor, gridOf, lastPocket, positionOf, pageOf, pocketOnPage, placeLabel, saveSlot } from './data.js';
+import { sourceFor, sourceName, languageOf, setLanguageFor, langTag } from './sources.js';
+import { fill, manaSymbols, panel, field, options, photoFrom } from './parts.js';
 
 const looksLikeSearch = (text) => /[:<>=]/.test(text) || /^\?/.test(text);
 
@@ -61,6 +61,70 @@ export function finder(ctx, binder, opts = {}) {
   };
   const go = h('button', { type: 'button', class: 'ct-btn', onclick: () => (st.mode === 'sets' ? lookForSets(input.value) : runSearch(input.value)) });
 
+  // ---- a card that isn't at the source (or that you'd rather photograph) ----
+  // Fill a hole by hand: its name and set, a photo you take or upload, and a price.
+  const byHandBtn = () => h('button', { type: 'button', class: 'ct-link small ct-by-hand', onclick: () => addByHand(input.value.trim()) }, '＋ Add a card by hand (with your photo)');
+  function addByHand(name = '') {
+    const game = st.game;
+    const lang = languageOf(game);
+    const c = { name, setName: '', setCode: '', collectorNumber: '', rarity: '', releaseYear: '', lang: lang === 'all' ? 'en' : lang, finish: Object.keys(finishesOf(game))[0], price: null, photo: '', owned: true };
+    const error = h('p', { class: 'ct-error', 'aria-live': 'polite' });
+    const pic = h('div', { class: 'ct-hand-photo' });
+    const fileIn = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => {
+      const f = e.target.files?.[0]; e.target.value = '';
+      if (!f) return;
+      try { c.photo = await photoFrom(f); error.textContent = ''; } catch (err) { error.textContent = err.message; }
+      drawPic();
+    } });
+    const drawPic = () => fill(pic,
+      c.photo ? h('img', { src: c.photo, alt: 'Your photo' }) : h('div', { class: 'ct-face-blank' }, h('strong', {}, 'No photo yet')),
+      h('button', { type: 'button', class: 'ct-btn small', onclick: () => fileIn.click() }, c.photo ? '📷 Another photo' : '📷 Take or choose a photo'),
+      fileIn);
+    drawPic();
+    const text = (key, attrs = {}) => h('input', { class: 'ct-input', value: c[key] ?? '', ...attrs, oninput: (e) => { c[key] = e.target.value; } });
+    panel(ctx, 'Add a card by hand', h('div', { class: 'ct-edit' },
+      h('div', { class: 'ct-edit-side' }, pic),
+      h('div', { class: 'ct-form' },
+        h('p', { class: 'ct-dim small wide' }, `For a card ${sourceName(game)} doesn't have, or one you'd rather show with your own photo. It goes in the binder like any other card${opts.intoCase ? '' : ', where the add box points'}.`),
+        field('Name', text('name', { required: true, placeholder: game === 'pokemon' ? 'e.g. Pikachu' : 'e.g. Sol Ring' }), 'wide'),
+        field('Set', text('setName', { placeholder: 'Set name' })),
+        field('Set code', text('setCode', { placeholder: 'e.g. sv03.5' })),
+        field('Number', text('collectorNumber', { placeholder: 'e.g. 025' })),
+        field('Rarity', text('rarity')),
+        field('Year', text('releaseYear', { inputmode: 'numeric' })),
+        field('Language', h('select', { class: 'ct-input', onchange: (e) => { c.lang = e.target.value; } }, ...options(src().LANGUAGES, c.lang))),
+        field('Finish', h('select', { class: 'ct-input', onchange: (e) => { c.finish = e.target.value; } }, ...options(Object.fromEntries(Object.keys(finishesOf(game)).map((f) => [f, finishName(f)])), c.finish))),
+        field('Market price', h('input', { class: 'ct-input', type: 'number', min: 0, step: '0.01', inputmode: 'decimal', placeholder: 'Your own', oninput: (e) => { c.price = e.target.value === '' ? null : Number(e.target.value); } })),
+        h('label', { class: 'ct-check wide' }, h('input', { type: 'checkbox', checked: c.owned, onchange: (e) => { c.owned = e.target.checked; } }), ' I own this card'),
+        error)), {
+      label: 'Add card',
+      submit(close) {
+        if (!c.name.trim()) { error.textContent = 'Give the card a name.'; return; }
+        const [added] = add([{
+          game, lang: c.lang === 'en' ? '' : c.lang, scryfallId: '', oracleId: '', name: c.name.trim(), setName: c.setName.trim(), setCode: c.setCode.trim(),
+          collectorNumber: c.collectorNumber.trim(), releaseYear: c.releaseYear.trim(), rarity: c.rarity.trim(), variant: '', finishes: [c.finish],
+          imageUrl: c.photo, typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '', prices: {},
+        }], { finish: c.finish, owned: c.owned }) ?? [];
+        if (added && c.price != null) saveSlot({ ...added, marketPrice: c.price, marketManual: true });
+        close();
+        ctx.refresh();
+      },
+    });
+  }
+
+  // ---- which language to look in ----
+  const langSel = h('select', {
+    class: 'ct-input ct-find-small ct-find-lang', 'aria-label': 'Language', title: 'Which language to look in',
+    onchange: (e) => {
+      setLanguageFor(st.game, e.target.value);
+      st.title = ''; st.results = []; st.set = null; st.picked = new Set(); closeSuggest(); draw(); input.focus();
+    },
+  });
+  const fillLang = () => fill(langSel,
+    h('option', { value: 'all', selected: languageOf(st.game) === 'all' }, 'All languages'),
+    ...Object.entries(src().LANGUAGES).map(([k, v]) => h('option', { value: k, selected: languageOf(st.game) === k }, v)));
+  fillLang();
+
   // ---- what to add: finish, owned, where ----
   const finish = h('select', { class: 'ct-input ct-find-small', title: 'Finish for the cards you add', 'aria-label': 'Finish' });
   const fillFinish = () => fill(finish, h('option', { value: '' }, 'Usual finish'), ...Object.entries(finishesOf(st.game)).map(([k, v]) => h('option', { value: k }, v)));
@@ -69,7 +133,7 @@ export function finder(ctx, binder, opts = {}) {
   const gameSeg = h('div', { class: 'ct-seg small', role: 'group', 'aria-label': 'Game' });
   const drawGameSeg = () => fill(gameSeg, ...Object.entries(GAMES).map(([g, x]) => h('button', {
     type: 'button', class: st.game === g ? 'on' : '', 'aria-pressed': String(st.game === g),
-    onclick: () => { if (st.game === g) return; st.game = g; ctx.state.caseGame = g; st.title = ''; st.results = []; st.set = null; fillFinish(); drawGameSeg(); setMode(st.mode); draw(); input.focus(); },
+    onclick: () => { if (st.game === g) return; st.game = g; ctx.state.caseGame = g; st.title = ''; st.results = []; st.set = null; fillFinish(); fillLang(); drawGameSeg(); setMode(st.mode); draw(); input.focus(); },
   }, x.name)));
   drawGameSeg();
   const own = h('input', { type: 'checkbox' });
@@ -103,10 +167,10 @@ export function finder(ctx, binder, opts = {}) {
   const results = h('div', { class: 'ct-find-results', hidden: true }, head, body);
 
   const el = h('div', { class: 'ct-finder' },
-    h('div', { class: 'ct-find-row' }, modeSeg, h('div', { class: 'ct-find-box' }, input, suggest), go),
+    h('div', { class: 'ct-find-row' }, modeSeg, langSel, h('div', { class: 'ct-find-box' }, input, suggest), go),
     opts.intoCase
-      ? h('div', { class: 'ct-find-row small' }, gameSeg, h('span', { class: 'ct-dim' }, 'Add to the case as'), finish, h('span', { class: 'ct-dim' }, 'Owned and graded; you\'ll fill in the grader and grade next.'))
-      : h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote),
+      ? h('div', { class: 'ct-find-row small' }, gameSeg, h('span', { class: 'ct-dim' }, 'Add to the case as'), finish, h('span', { class: 'ct-dim' }, 'Owned and graded; you\'ll fill in the grader and grade next.'), byHandBtn())
+      : h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote, byHandBtn()),
     results);
 
   // ---- name / set suggestions ----
@@ -120,7 +184,7 @@ export function finder(ctx, binder, opts = {}) {
       role: 'option', class: i === st.active ? 'on' : '', 'aria-selected': String(i === st.active),
       onmousedown: (e) => { e.preventDefault(); choose(x); },
     }, st.mode === 'sets'
-      ? [x.icon ? h('img', { class: 'ct-set-icon', src: x.icon, alt: '' }) : null, h('span', { class: 'ct-set-name' }, x.name), h('span', { class: 'ct-dim small' }, ` ${[x.code.toUpperCase(), x.year, `${x.count} cards`].filter(Boolean).join(' · ')}`)]
+      ? [x.icon ? h('img', { class: 'ct-set-icon', src: x.icon, alt: '' }) : null, h('span', { class: 'ct-set-name' }, x.name), h('span', { class: 'ct-dim small' }, ` ${[x.code.replace(/^[a-z-]+:/, '').toUpperCase(), langTag(x), x.year, `${x.count} cards`].filter(Boolean).join(' · ')}`)]
       : x)));
   }
   const choose = (x) => (st.mode === 'sets' ? openSet(x) : pickName(x));
@@ -207,17 +271,17 @@ export function finder(ctx, binder, opts = {}) {
       && (!st.styles.size || src().stylesOf(c).some((x) => st.styles.has(x)))
       && (!q || `${c.name} ${c.collectorNumber} ${c.typeLine} ${c.variant}`.toLowerCase().includes(q)));
   }
-  function add(list) {
-    if (!list.length) return;
+  function add(list, { finish: f = finish.value, owned: mine } = {}) {
+    if (!list.length) return [];
     const where = opts.intoCase ? 'end' : place.value;
-    const owned = opts.intoCase || own.checked;
-    const added = addToBinder(binder.id, list, { owned, finish: finish.value, place: where, start: startPos() });
+    const owned = opts.intoCase || (mine ?? own.checked);
+    const added = addToBinder(binder.id, list, { owned, finish: f, place: where, start: startPos() });
     st.picked = new Set();
     if (opts.intoCase) {
       st.note = `Added ${added.length} card${added.length === 1 ? '' : 's'} to the case.`;
       draw();
       opts.added?.(added);
-      return;
+      return added;
     }
     const first = added[0].position;
     const last = added.at(-1).position;
@@ -226,6 +290,7 @@ export function finder(ctx, binder, opts = {}) {
     if (where === 'at' || where === 'insert') { const next = last + 1; pageIn.value = pageOf(binder, next); pocketIn.value = pocketOnPage(binder, next); }
     drawPlace();
     draw();
+    return added;
   }
   const priceOf = (c) => priceFor(c.prices, finish.value && c.finishes.includes(finish.value) ? finish.value : c.finishes[0]);
   const toggle = (c, i, shift, shown) => {
@@ -287,7 +352,7 @@ export function finder(ctx, binder, opts = {}) {
       st.note ? h('p', { class: 'ct-find-note' }, st.note) : null);
 
     if (st.busy) { fill(body, h('div', { class: 'ct-find-grid' }, Array.from({ length: 8 }, () => h('div', { class: 'ct-find-card loading' })))); return; }
-    if (!st.results.length) { fill(body, st.title ? h('p', { class: 'ct-dim' }, 'Nothing found.') : null); return; }
+    if (!st.results.length) { fill(body, st.title ? h('p', { class: 'ct-dim' }, 'Nothing found. ', languageOf(st.game) === 'all' ? '' : 'Try All languages, or ', byHandBtn()) : null); return; }
     if (!shown.length) { fill(body, h('p', { class: 'ct-dim' }, 'Nothing matches those filters.')); return; }
 
     if (st.view === 'list') {
@@ -306,7 +371,7 @@ export function finder(ctx, binder, opts = {}) {
           h('td', {}, h('span', { class: 'ct-mana' }, manaSymbols(c.manaCost))),
           h('td', { class: 'ct-dim ct-find-type' }, c.typeLine),
           h('td', { class: `ct-rarity ${c.rarity}`, title: c.rarity }, rarityShort(c.rarity)),
-          h('td', { class: 'ct-dim' }, st.set ? c.variant || 'Regular' : `${c.setCode.toUpperCase()} · ${c.releaseYear}${c.variant ? ` · ${c.variant}` : ''}`),
+          h('td', { class: 'ct-dim' }, [st.set ? c.variant || 'Regular' : `${c.setCode.toUpperCase()} · ${c.releaseYear}${c.variant ? ` · ${c.variant}` : ''}`, langTag(c)].filter(Boolean).join(' · ')),
           h('td', { class: 'ct-num' }, money(priceOf(c))),
           h('td', {}, have.has(c.scryfallId) ? h('span', { class: 'ct-have-tag' }, 'In binder') : null));
         })))));
@@ -322,7 +387,7 @@ export function finder(ctx, binder, opts = {}) {
         },
         h('img', { src: c.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }),
         have.has(c.scryfallId) ? h('span', { class: 'ct-find-have' }, 'In binder') : null,
-        h('span', { class: 'ct-find-set' }, [`${c.setCode.toUpperCase()} #${c.collectorNumber}`, c.releaseYear].filter(Boolean).join(' · ')),
+        h('span', { class: 'ct-find-set' }, [`${c.setCode.toUpperCase()} #${c.collectorNumber}`, c.releaseYear, langTag(c)].filter(Boolean).join(' · ')),
         h('span', { class: 'ct-find-name' }, st.title.startsWith('Every printing') ? c.setName : c.name),
         h('span', { class: `ct-find-variant${c.variant ? '' : ' regular'}` }, c.variant || 'Regular'),
         h('span', { class: 'ct-find-price' }, money(priceOf(c))));

@@ -55,7 +55,10 @@ export const slots = define('card_slots', 'cards:slots', {
   binderId: ['binder_id', 'text'],
   position: ['position', 'int'],
   game: ['game', 'text'],
-  // The card's id at its source: Scryfall's for Magic, TCGdex's for Pokémon (e.g. sv03.5-151).
+  // The card's language: '' or 'en' = English, else the code ('ja', 'fr', 'de' …).
+  lang: ['lang', 'text'],
+  // The card's id at its source: Scryfall's for Magic, TCGdex's for Pokémon (e.g. sv03.5-151,
+  // or ja:SV2a-025 for a card in another language). Empty for a card you added by hand.
   scryfallId: ['scryfall_id', 'text'],
   oracleId: ['oracle_id', 'text'],
   name: ['name', 'text'],
@@ -188,7 +191,7 @@ const allAt = (binderId, position) => slotsIn(binderId).filter((s) => s.position
 export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s) => s.position));
 
 export const blankSlot = (extra = {}) => ({
-  binderId: '', position: 0, game: '', scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
+  binderId: '', position: 0, game: '', lang: '', scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
   owned: false, copies: 1, purchasePrice: null, shippingEach: null, condition: '', marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
   grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
@@ -382,7 +385,7 @@ export const pendingDeals = () => deals.all().filter((d) => d.status === 'waitin
 export const outLine = (slot, qty = 1) => ({
   key: uid(), slotId: slot.id, binderId: slot.binderId,
   place: (() => { const b = binders.get(slot.binderId); return b ? `${b.name} · ${placeLabel(b, slot.position)}` : ''; })(),
-  game: slot.game, scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
+  game: slot.game, lang: slot.lang, scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
   collectorNumber: slot.collectorNumber, finish: slot.finish, imageUrl: slot.imageUrl, variant: slot.variant,
   grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed, condition: slot.condition,
   qty, basis: costEach(slot), value: slot.marketPrice, price: slot.marketPrice,
