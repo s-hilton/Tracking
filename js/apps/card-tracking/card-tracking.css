@@ -717,3 +717,5 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
   .ct-binder { gap: 14px; }
   .ct-zoom-inner { gap: 14px; }
 }
+/* Short screens (a phone on its side, an unfolded iPhone Duo): the header scrolls away too. */
+@media (max-height: 720px) { .ct-head { position: static; } }

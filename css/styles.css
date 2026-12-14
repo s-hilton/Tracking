@@ -225,6 +225,12 @@ button { cursor: pointer; }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 .app-icon:hover { background: rgba(255, 255, 255, 0.12); }
+.app-icon { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+/* Moving icons around (js/arrange.js) */
+.app-icon.dragging { z-index: 5; opacity: 0.9; pointer-events: none; transition: none; }
+.app-icon.dragging .glyph { transform: scale(1.12); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); }
+.arranging .app-icon:not(.dragging) { transition: transform 0.15s; }
+.arranging { cursor: grabbing; }
 .app-icon:active .glyph { transform: scale(0.94); }
 .app-icon .label {
   font-size: 12px;
@@ -653,3 +659,23 @@ body.mobile .toast { left: 16px; right: 16px; width: auto; }
 body.mobile #desktop { display: flex; flex-direction: column; }
 body.mobile .sticky-note { position: relative; top: auto; right: auto; flex-shrink: 0; width: auto; max-height: 42%; margin: 18px 14px 0; transform: rotate(-0.6deg); }
 body.mobile #icons { flex: 1; min-height: 0; height: auto; }
+
+/* ---- Wide and short phone screens (a phone on its side, an unfolded iPhone Duo) ---- */
+body.mobile .window,
+body.mobile .window.maximized {
+  left: env(safe-area-inset-left, 0px);
+  width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* Landscape with room: the to-do note sits beside the icons instead of above them. */
+@media (orientation: landscape) and (min-width: 600px) {
+  body.mobile #desktop { flex-direction: row; align-items: flex-start; }
+  body.mobile .sticky-note { width: min(320px, 38%); max-height: calc(100% - 32px); margin: 16px 0 16px 16px; overflow: auto; }
+  body.mobile #icons { height: 100%; }
+}
+/* Short screens: slimmer bars, so apps get more of the height. */
+@media (max-height: 720px) {
+  body.mobile { --taskbar-h: 48px; --topbar-h: 34px; }
+  body.mobile .titlebar { height: 38px; }
+  body.mobile .tb-btn { height: 40px; }
+}

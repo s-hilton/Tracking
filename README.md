@@ -52,6 +52,10 @@ Any static host works too (Netlify, Cloudflare Pages, GitHub Pages). If you move
 
 When you deploy changes, bump `VERSION` in `sw.js` so installed copies pick up the new files.
 
+**Arranging icons:** drag an icon to a new spot on the dashboard or inside a folder (on a phone, press and hold it first, then drag). Alt + arrow keys move the focused icon too. The order syncs to your other devices.
+
+**Phones and the iPhone Duo:** narrow screens, and short touch screens (a phone on its side, an unfolded iPhone Duo in landscape, or either half of its Split View), get the phone layout: one app at a time, full screen. In landscape the to-do note sits beside the icons, the bars get slimmer, and The Manavault fits a whole binder spread on screen.
+
 ## Project layout
 
 Every app is self-contained so it can be split off later: **one folder of code + styles, and (if it stores data) one migration file**.
@@ -113,6 +117,7 @@ js/apps/card-tracking/        The Manavault app (inside Collecting): card-tracki
                                 textures.js (wood, wallpaper, leather, felt drawn as SVG), parts.js, data.js, config.js
                                 ⇄ supabase/migrations/*_card_binders.sql, *_card_deals.sql, *_card_case_and_condition.sql, *_card_games.sql
 js/folder.js                  createFolder() helper used by folders
+js/arrange.js                 moving icons around (dashboard and folders); the order syncs
 js/todos.js                   the dashboard's to-do sticky note (gathers every app's todos())
 js/intents.js                 open an app at a particular record (used by the sticky note)
 
