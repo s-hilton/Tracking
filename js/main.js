@@ -3,8 +3,8 @@ import { createWindowManager } from './wm.js';
 import { applyPrefs } from './prefs.js';
 import { load, save } from './storage.js';
 import { registerPWA } from './pwa.js';
-import { initCloud, needsSignIn, whenAuthReady } from './cloud.js';
-import { initAccount, showSignIn } from './account.js';
+import { initCloud, needsSignIn, whenAuthReady, isConfigured, currentUser, syncStatus } from './cloud.js';
+import { initAccount, showSignIn, statusText } from './account.js';
 import { h, appIcon, glyph, iconContent } from './ui.js';
 import { createStickyNote } from './todos.js';
 import { sendIntent } from './intents.js';
@@ -115,9 +115,10 @@ function renderTaskbar() {
     h('span', { class: 'task-icon' }, iconContent(w.app)),
     h('span', { class: 'task-name' }, w.app.name)),
   ));
-  const count = $('#switcher-count');
-  count.hidden = open.length === 0;
-  count.textContent = open.length;
+  for (const count of [$('#switcher-count'), $('#controls-count')]) {
+    count.hidden = open.length === 0;
+    count.textContent = open.length;
+  }
   if (!$('#switcher').hidden) renderSwitcher();
 }
 
@@ -171,6 +172,8 @@ function toggleSwitcher() {
 function hideOverlays() {
   $('#launcher').hidden = true;
   $('#switcher').hidden = true;
+  $('#controls').hidden = true;
+  $('#btn-controls').setAttribute('aria-expanded', 'false');
 }
 
 // ---- Screen height ------------------------------------------------------------
@@ -196,13 +199,64 @@ window.addEventListener('resize', fitHeight);
 window.visualViewport?.addEventListener('resize', fitHeight);
 window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
 
+// ---- iPhone Duo: a status column and one Controls button ---------------------------
+// Some phones keep a column down the right edge for the time and status icons (the iPhone Duo,
+// or a phone on its side with the notch on the right): the right safe area. There, the phone
+// layout runs edge to edge with no top bar or taskbar, and one Controls button at the foot of
+// that column opens Home, All apps, Open apps, and the account. A hidden probe measures the
+// column (CSS: --safe-right-probe), since CSS can't ask about safe areas in a media query.
+const sideProbe = h('div', { class: 'side-probe', 'aria-hidden': 'true' });
+document.body.append(sideProbe);
+const hasSideColumn = () => mobileQuery.matches && sideProbe.offsetWidth > 0;
+
+function menuRow(label, iconPath, onclick, { danger = false, extra = null } = {}) {
+  return h('button', { class: `controls-row${danger ? ' danger' : ''}`, role: 'menuitem', onclick: () => { hideOverlays(); onclick(); } },
+    h('span', { class: 'controls-icon', 'aria-hidden': 'true', innerHTML: `<svg viewBox="0 0 24 24">${iconPath}</svg>` }),
+    h('span', { class: 'controls-label' }, label),
+    extra);
+}
+function renderControls() {
+  const open = wm.list().length;
+  const user = isConfigured() ? currentUser() : null;
+  const account = !isConfigured()
+    ? h('div', { class: 'controls-account' }, h('span', { class: 'controls-label muted' }, 'On this device only'))
+    : user
+      ? h('div', { class: 'controls-account' },
+        h('span', { class: 'avatar', 'aria-hidden': 'true' }, user.email[0].toUpperCase()),
+        h('span', { class: 'controls-who' }, h('span', {}, user.email), h('span', { class: 'muted' }, h('span', { class: `sync-dot ${syncStatus().state}` }), ' ', statusText())))
+      : null;
+  $('#controls').replaceChildren(...[
+    account,
+    menuRow('Home', '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/>', () => $('#btn-home').click()),
+    menuRow('All apps', '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>', () => toggleLauncher()),
+    menuRow('Open apps', '<rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/>', () => toggleSwitcher(),
+      { extra: open ? h('span', { class: 'controls-count' }, String(open)) : null }),
+    isConfigured() && !user
+      ? menuRow('Sign in', '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l4 4-4 4M14 12H4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>', () => showSignIn())
+      : null,
+    user
+      ? menuRow('Sign out', '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 8l4 4-4 4M18 12H9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>', () => $('#btn-signout').click(), { danger: true })
+      : null,
+  ].filter(Boolean));
+}
+function toggleControls() {
+  const menu = $('#controls');
+  const show = menu.hidden;
+  hideOverlays();
+  menu.hidden = !show;
+  $('#btn-controls').setAttribute('aria-expanded', String(show));
+  if (show) { renderControls(); menu.querySelector('.controls-row')?.focus(); }
+}
+
 // ---- Wiring ----------------------------------------------------------------
 function syncMode() {
   document.body.classList.toggle('mobile', mobileQuery.matches);
+  document.body.classList.toggle('side-status', hasSideColumn());
   wm.fit();
 }
 
 $('#btn-launcher').addEventListener('click', toggleLauncher);
+$('#btn-controls').addEventListener('click', toggleControls);
 $('#btn-switcher').addEventListener('click', toggleSwitcher);
 $('#btn-home').addEventListener('click', () => { hideOverlays(); wm.minimizeAll(); });
 $('#launcher-search').addEventListener('input', renderLauncher);
@@ -214,7 +268,8 @@ $('#desktop').addEventListener('pointerdown', hideOverlays);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideOverlays(); });
 
 mobileQuery.addEventListener('change', syncMode);
-window.addEventListener('resize', () => { fitHeight(); wm.fit(); });
+window.addEventListener('resize', () => { fitHeight(); syncMode(); });
+window.addEventListener('orientationchange', () => setTimeout(syncMode, 300));
 window.addEventListener('auth-changed', () => {
   closeProtectedApps();
   renderIcons(); // lock badges
