@@ -24,7 +24,8 @@ export const GAME_FINISHES = {
 export const finishesOf = (game) => Object.fromEntries(GAME_FINISHES[game === 'pokemon' ? 'pokemon' : 'mtg'].map((f) => [f, FINISHES[f]]));
 export const finishName = (f) => FINISHES[f] ?? f.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 // Foils and holos shimmer.
-export const isShiny = (finish) => /foil|etched/.test(finish ?? '');
+// Foil, etched, holo, and reverse holo shine; non-foil and normal don't ("nonfoil" contains "foil", so it's checked first).
+export const isShiny = (finish) => Boolean(finish) && finish !== 'nonfoil' && /foil|etched/.test(finish);
 
 export const GRADING = { raw: 'Raw', submitted: 'Sent to grade', graded: 'Graded' };
 export const GRADERS = ['PSA', 'BGS', 'CGC', 'SGC', 'TAG'];
