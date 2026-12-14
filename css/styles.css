@@ -679,17 +679,20 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
   body.mobile .tb-btn { height: 40px; }
 }
 
-/* ---- Side rail (an unfolded iPhone Duo, or any phone with room on its side) -----------
+/* ---- Side rail (every iPhone Duo screen: cover, unfolded, and Split View) ---------------
    Follows Apple's Human Interface Guidelines for a side tab bar: translucent material with a
    hairline edge, a glyph over a short label, targets of at least 44pt, and Sign out set apart
-   at the bottom in the destructive red. Home, All apps, Open apps, and Sign out live here. */
+   at the bottom in the destructive red. Home, All apps, Open apps, and Sign out live here,
+   running the full height of the right edge from just under the phone's status icons.
+   Plain iPhones (440px wide at most) keep the bottom bar in portrait. */
 .tb-label, .rail-only { display: none; }
-@media (min-width: 600px) {
+@media (min-width: 441px) {
   body.mobile {
     --safe-right: env(safe-area-inset-right, 0px);
     --rail-w: calc(78px + var(--safe-right));
     --taskbar-h: 0px;
   }
+  body.mobile #topbar { right: var(--rail-w); }
   body.mobile #desktop,
   body.mobile .switcher { right: var(--rail-w); }
   body.mobile #desktop { padding-right: 0; }
@@ -697,7 +700,7 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
   body.mobile .window.maximized { width: calc(100% - env(safe-area-inset-left, 0px)); }
 
   body.mobile #taskbar {
-    top: var(--top);
+    top: 0;
     bottom: 0;
     left: auto;
     right: 0;
@@ -706,7 +709,7 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
     flex-direction: column;
     justify-content: flex-start;
     gap: 6px;
-    padding: 12px var(--safe-right) calc(12px + var(--safe-bottom)) 0;
+    padding: calc(var(--safe-top) + 10px) var(--safe-right) calc(12px + var(--safe-bottom)) 0;
     border-top: 0;
     border-left: 0.5px solid var(--border);
     backdrop-filter: blur(30px) saturate(1.8);
@@ -751,4 +754,10 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
     max-height: calc(100dvh - var(--top) - var(--safe-bottom) - 20px);
   }
   body.mobile .toast { right: calc(var(--rail-w) + 16px); bottom: calc(var(--safe-bottom) + 16px); }
+}
+/* The cover screen and Split View halves: a slimmer rail, so apps keep their width. */
+@media (min-width: 441px) and (max-width: 599px) {
+  body.mobile { --rail-w: calc(66px + var(--safe-right)); }
+  body.mobile #taskbar .tb-btn { width: 58px; }
+  body.mobile .tb-label { font-size: 10px; }
 }
