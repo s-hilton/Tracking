@@ -1,11 +1,14 @@
-// Adding cards to a binder with Scryfall. Two ways to look:
+// Adding cards to a binder from its game's source: Scryfall for Magic, TCGdex for
+// Pokémon (sources.js). Two ways to look:
 //
 //   Cards  type a name → pick it → every printing shows as pictures;
-//          or any Scryfall search (e.g.  e:dsk r:m   t:dragon is:showcase) and press Enter
+//          or press Enter for a search: any Scryfall search for Magic (e.g.  e:dsk r:m
+//          t:dragon is:showcase), every card whose name contains the text for Pokémon
 //   Sets   type a set's name or code → pick the set → every card in it as a checklist
 //          you can read down (number, name, rarity, type, style, and price), tick the ones you want
 //
-// Every printing shows its art style (Regular, Borderless, Showcase, Galaxy foil, Poster …),
+// Every printing shows its style (Magic: Regular, Borderless, Showcase, Galaxy foil, Poster …;
+// Pokémon: the special rarities, e.g. Illustration rare, Special illustration rare),
 // and the Style chips narrow the results to one or more styles.
 //
 // Then choose where they go in the binder (after the last card, into empty pockets,
@@ -13,9 +16,9 @@
 // Clicking an empty pocket in the binder aims the next add at that pocket.
 // New cards go in as "looking for" (grey) unless "I own these" is ticked.
 import { h } from '../../ui.js';
-import { FINISHES, RARITIES } from './config.js';
+import { RARITIES, GAMES, gameOf, finishesOf, rarityShort } from './config.js';
 import { slotsIn, addToBinder, money, priceFor, gridOf, lastPocket, positionOf, pageOf, pocketOnPage, placeLabel } from './data.js';
-import { cardNames, printingsOf, search, findSets, setCards, stylesOf } from './scryfall.js';
+import { sourceFor, sourceName } from './sources.js';
 import { fill, manaSymbols } from './parts.js';
 
 const looksLikeSearch = (text) => /[:<>=]/.test(text) || /^\?/.test(text);
@@ -30,7 +33,11 @@ export function finder(ctx, binder, opts = {}) {
   const st = {
     mode: 'cards', names: [], active: -1, sets: [], results: [], picked: new Set(), title: '', set: null, busy: false, note: '',
     view: 'pictures', filter: '', rarities: new Set(), styles: new Set(), hideHave: false, lastClick: -1,
+    // A binder's game; the graded case can switch between them.
+    game: opts.intoCase ? (ctx.state.caseGame ?? 'mtg') : gameOf(binder),
   };
+  const src = () => sourceFor(st.game);
+  const progress = (done, total) => { if (st.busy && total > 1) { const t = head.querySelector('.ct-find-title b'); if (t) t.textContent = `${st.title} (${done} of ${total})`; } };
   let timer = 0;
   let ticket = 0;
 
@@ -45,15 +52,26 @@ export function finder(ctx, binder, opts = {}) {
     modeSeg.replaceChildren(
       h('button', { type: 'button', class: mode === 'cards' ? 'on' : '', 'aria-pressed': String(mode === 'cards'), onclick: () => { setMode('cards'); input.focus(); } }, '🔎 Cards'),
       h('button', { type: 'button', class: mode === 'sets' ? 'on' : '', 'aria-pressed': String(mode === 'sets'), onclick: () => { setMode('sets'); input.focus(); } }, '📚 Sets'));
-    input.placeholder = mode === 'sets' ? 'Find a set: its name or code, e.g. Duskmourn, dsk, Alpha' : 'Type a card name, or a Scryfall search like  e:dsk r:m  (Enter)';
-    input.setAttribute('aria-label', mode === 'sets' ? 'Set name or code' : 'Card name or Scryfall search');
-    go.textContent = mode === 'sets' ? 'Find set' : 'Search Scryfall';
+    const poke = st.game === 'pokemon';
+    input.placeholder = mode === 'sets'
+      ? (poke ? 'Find a set: its name or code, e.g. 151, Surging Sparks, base1' : 'Find a set: its name or code, e.g. Duskmourn, dsk, Alpha')
+      : (poke ? 'Type a Pokémon card name, e.g. Charizard ex (Enter finds every name containing it)' : 'Type a card name, or a Scryfall search like  e:dsk r:m  (Enter)');
+    input.setAttribute('aria-label', mode === 'sets' ? 'Set name or code' : `Card name or ${sourceName(st.game)} search`);
+    go.textContent = mode === 'sets' ? 'Find set' : `Search ${sourceName(st.game)}`;
   };
   const go = h('button', { type: 'button', class: 'ct-btn', onclick: () => (st.mode === 'sets' ? lookForSets(input.value) : runSearch(input.value)) });
 
   // ---- what to add: finish, owned, where ----
-  const finish = h('select', { class: 'ct-input ct-find-small', title: 'Finish for the cards you add', 'aria-label': 'Finish' },
-    h('option', { value: '' }, 'Usual finish'), ...Object.entries(FINISHES).map(([k, v]) => h('option', { value: k }, v)));
+  const finish = h('select', { class: 'ct-input ct-find-small', title: 'Finish for the cards you add', 'aria-label': 'Finish' });
+  const fillFinish = () => fill(finish, h('option', { value: '' }, 'Usual finish'), ...Object.entries(finishesOf(st.game)).map(([k, v]) => h('option', { value: k }, v)));
+  fillFinish();
+  // The graded case: which game to look in.
+  const gameSeg = h('div', { class: 'ct-seg small', role: 'group', 'aria-label': 'Game' });
+  const drawGameSeg = () => fill(gameSeg, ...Object.entries(GAMES).map(([g, x]) => h('button', {
+    type: 'button', class: st.game === g ? 'on' : '', 'aria-pressed': String(st.game === g),
+    onclick: () => { if (st.game === g) return; st.game = g; ctx.state.caseGame = g; st.title = ''; st.results = []; st.set = null; fillFinish(); drawGameSeg(); setMode(st.mode); draw(); input.focus(); },
+  }, x.name)));
+  drawGameSeg();
   const own = h('input', { type: 'checkbox' });
   const ownBox = h('label', { class: 'ct-check ct-find-own', title: 'Leave unticked for cards you are looking for: they show in grey until you own them' }, own, 'I own these');
   const place = h('select', { class: 'ct-input ct-find-small', 'aria-label': 'Where they go' },
@@ -87,12 +105,12 @@ export function finder(ctx, binder, opts = {}) {
   const el = h('div', { class: 'ct-finder' },
     h('div', { class: 'ct-find-row' }, modeSeg, h('div', { class: 'ct-find-box' }, input, suggest), go),
     opts.intoCase
-      ? h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add to the case as'), finish, h('span', { class: 'ct-dim' }, 'Owned and graded; you\'ll fill in the grader and grade next.'))
+      ? h('div', { class: 'ct-find-row small' }, gameSeg, h('span', { class: 'ct-dim' }, 'Add to the case as'), finish, h('span', { class: 'ct-dim' }, 'Owned and graded; you\'ll fill in the grader and grade next.'))
       : h('div', { class: 'ct-find-row small' }, h('span', { class: 'ct-dim' }, 'Add as'), finish, ownBox, h('span', { class: 'ct-dim' }, 'Put them'), place, placeAt, placeNote),
     results);
 
   // ---- name / set suggestions ----
-  const closeSuggest = () => { suggest.hidden = true; st.names = []; st.sets = []; st.active = -1; };
+  const closeSuggest = () => { clearTimeout(timer); ticket++; suggest.hidden = true; st.names = []; st.sets = []; st.active = -1; };
   const choices = () => (st.mode === 'sets' ? st.sets : st.names);
   function drawSuggest() {
     const list = choices();
@@ -102,7 +120,7 @@ export function finder(ctx, binder, opts = {}) {
       role: 'option', class: i === st.active ? 'on' : '', 'aria-selected': String(i === st.active),
       onmousedown: (e) => { e.preventDefault(); choose(x); },
     }, st.mode === 'sets'
-      ? [x.icon ? h('img', { class: 'ct-set-icon', src: x.icon, alt: '' }) : null, h('span', { class: 'ct-set-name' }, x.name), h('span', { class: 'ct-dim small' }, ` ${x.code.toUpperCase()} · ${x.year} · ${x.count} cards`)]
+      ? [x.icon ? h('img', { class: 'ct-set-icon', src: x.icon, alt: '' }) : null, h('span', { class: 'ct-set-name' }, x.name), h('span', { class: 'ct-dim small' }, ` ${[x.code.toUpperCase(), x.year, `${x.count} cards`].filter(Boolean).join(' · ')}`)]
       : x)));
   }
   const choose = (x) => (st.mode === 'sets' ? openSet(x) : pickName(x));
@@ -114,8 +132,8 @@ export function finder(ctx, binder, opts = {}) {
     timer = setTimeout(async () => {
       const mine = ++ticket;
       try {
-        if (st.mode === 'sets') st.sets = await findSets(text);
-        else st.names = (await cardNames(text)).slice(0, 12);
+        if (st.mode === 'sets') st.sets = await src().findSets(text);
+        else st.names = (await src().cardNames(text)).slice(0, 12);
         if (mine !== ticket) return;
         st.active = choices().length ? 0 : -1;
         drawSuggest();
@@ -140,17 +158,17 @@ export function finder(ctx, binder, opts = {}) {
     input.value = name;
     closeSuggest();
     st.set = null; st.view = 'pictures';
-    await load(`Every printing of ${name}`, async () => ({ cards: await printingsOf(name) }));
+    await load(`Every printing of ${name}`, async () => ({ cards: await src().printingsOf(name, progress) }));
   }
   async function runSearch(text) {
     const q = text.trim().replace(/^\?/, '');
     if (!q) return;
     closeSuggest();
     st.set = null; st.view = 'pictures';
-    await load(`Scryfall: ${q}`, () => search(q));
+    await load(st.game === 'pokemon' ? `Names containing “${q}”` : `Scryfall: ${q}`, () => src().search(q, {}, progress));
   }
   async function lookForSets(text) {
-    const sets = await findSets(text, { extras: true }).catch(() => []);
+    const sets = await src().findSets(text, { extras: true }).catch(() => []);
     if (sets.length === 1) { openSet(sets[0]); return; }
     st.sets = sets; st.active = sets.length ? 0 : -1;
     drawSuggest();
@@ -160,7 +178,7 @@ export function finder(ctx, binder, opts = {}) {
     input.value = set.name;
     closeSuggest();
     st.set = set; st.view = 'list'; st.filter = ''; st.rarities = new Set(); st.hideHave = false;
-    await load(`${set.name} (${set.code.toUpperCase()}) · ${set.year}`, () => setCards(set.code));
+    await load(`${set.name} (${set.code.toUpperCase()})${set.year ? ` · ${set.year}` : ''}`, () => src().setCards(set.code, progress));
   }
   async function load(title, fetcher) {
     const mine = ++ticket;
@@ -173,7 +191,7 @@ export function finder(ctx, binder, opts = {}) {
       st.note = total > cards.length ? `Showing the first ${cards.length} of ${total.toLocaleString()}. Narrow the search to see the rest.` : '';
       if (cards.length === 1) st.picked.add(cards[0].scryfallId);
     } catch (err) {
-      st.note = `Couldn't reach Scryfall: ${err.message}`;
+      st.note = `Couldn't reach ${sourceName(st.game)}: ${err.message}`;
     }
     st.busy = false;
     draw();
@@ -186,7 +204,7 @@ export function finder(ctx, binder, opts = {}) {
     const q = st.filter.trim().toLowerCase();
     return st.results.filter((c) => (!st.rarities.size || st.rarities.has(c.rarity))
       && (!st.hideHave || !have.has(c.scryfallId))
-      && (!st.styles.size || stylesOf(c).some((x) => st.styles.has(x)))
+      && (!st.styles.size || src().stylesOf(c).some((x) => st.styles.has(x)))
       && (!q || `${c.name} ${c.collectorNumber} ${c.typeLine} ${c.variant}`.toLowerCase().includes(q)));
   }
   function add(list) {
@@ -228,14 +246,16 @@ export function finder(ctx, binder, opts = {}) {
     const fresh = shown.filter((c) => !have.has(c.scryfallId));
     const scroll = body.firstElementChild?.scrollTop ?? 0;
 
-    const rarityChips = st.set ? Object.entries(RARITIES).filter(([r]) => st.results.some((c) => c.rarity === r)).map(([r, letter]) => h('button', {
+    // Rarities in this set, in order (Magic's fixed order; Pokémon's as they come).
+    const rarities = [...new Set(st.results.map((c) => c.rarity).filter(Boolean))].sort((a, b) => ((Object.keys(RARITIES).indexOf(a) + 1) || 99) - ((Object.keys(RARITIES).indexOf(b) + 1) || 99));
+    const rarityChips = st.set ? rarities.map((r) => [r, rarityShort(r) || r]).map(([r, letter]) => h('button', {
       type: 'button', class: `ct-chip small${st.rarities.has(r) ? ' on' : ''}`, title: r,
       onclick: () => { if (st.rarities.has(r)) st.rarities.delete(r); else st.rarities.add(r); draw(); },
     }, `${letter} ${st.results.filter((c) => c.rarity === r).length}`)) : [];
 
     // Art styles in these results (Regular, Borderless, Galaxy foil, Poster …): one chip each.
     const styleCount = new Map();
-    st.results.forEach((c) => stylesOf(c).forEach((x) => styleCount.set(x, (styleCount.get(x) ?? 0) + 1)));
+    st.results.forEach((c) => src().stylesOf(c).forEach((x) => styleCount.set(x, (styleCount.get(x) ?? 0) + 1)));
     const styleChips = styleCount.size > 1 ? [h('span', { class: 'ct-dim small' }, 'Style'),
       ...[...styleCount].sort((a, b) => (a[0] === 'Regular' ? -1 : b[0] === 'Regular' ? 1 : b[1] - a[1])).map(([x, n]) => h('button', {
         type: 'button', class: `ct-chip small${st.styles.has(x) ? ' on' : ''}`, 'aria-pressed': String(st.styles.has(x)), title: `Show only ${x === 'Regular' ? 'regular' : x} versions (click more than one to combine)`,
@@ -285,7 +305,7 @@ export function finder(ctx, binder, opts = {}) {
           h('td', { class: 'ct-hover-card' }, h('span', { class: 'ct-name' }, c.name), c.imageUrl ? h('img', { class: 'ct-hover-img', 'data-src': c.imageUrl, alt: '', referrerPolicy: 'no-referrer' }) : null),
           h('td', {}, h('span', { class: 'ct-mana' }, manaSymbols(c.manaCost))),
           h('td', { class: 'ct-dim ct-find-type' }, c.typeLine),
-          h('td', { class: `ct-rarity ${c.rarity}` }, RARITIES[c.rarity] ?? ''),
+          h('td', { class: `ct-rarity ${c.rarity}`, title: c.rarity }, rarityShort(c.rarity)),
           h('td', { class: 'ct-dim' }, st.set ? c.variant || 'Regular' : `${c.setCode.toUpperCase()} · ${c.releaseYear}${c.variant ? ` · ${c.variant}` : ''}`),
           h('td', { class: 'ct-num' }, money(priceOf(c))),
           h('td', {}, have.has(c.scryfallId) ? h('span', { class: 'ct-have-tag' }, 'In binder') : null));
@@ -302,7 +322,7 @@ export function finder(ctx, binder, opts = {}) {
         },
         h('img', { src: c.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }),
         have.has(c.scryfallId) ? h('span', { class: 'ct-find-have' }, 'In binder') : null,
-        h('span', { class: 'ct-find-set' }, `${c.setCode.toUpperCase()} #${c.collectorNumber} · ${c.releaseYear}`),
+        h('span', { class: 'ct-find-set' }, [`${c.setCode.toUpperCase()} #${c.collectorNumber}`, c.releaseYear].filter(Boolean).join(' · ')),
         h('span', { class: 'ct-find-name' }, st.title.startsWith('Every printing') ? c.setName : c.name),
         h('span', { class: `ct-find-variant${c.variant ? '' : ' regular'}` }, c.variant || 'Regular'),
         h('span', { class: 'ct-find-price' }, money(priceOf(c))));
@@ -318,6 +338,8 @@ export function finder(ctx, binder, opts = {}) {
     pageIn.value = pageOf(binder, pos);
     pocketIn.value = pocketOnPage(binder, pos);
     drawPlace();
+    const fold = el.closest('details');
+    if (fold) fold.open = true;
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     input.focus();
     st.note = `Next cards go in from ${placeLabel(binder, pos)}.`;

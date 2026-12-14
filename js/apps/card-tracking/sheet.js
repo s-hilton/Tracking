@@ -3,7 +3,7 @@
 // column heading to sort, filter with the box and the Show menu, select rows for
 // bulk changes, and download it as a CSV for Excel / Google Sheets.
 import { h } from '../../ui.js';
-import { FINISHES, GRADING, GRADERS, RARITIES, CONDITIONS } from './config.js';
+import { GRADING, GRADERS, RARITIES, CONDITIONS, GAMES, gameOf, finishesOf, finishName, rarityShort, isShiny } from './config.js';
 import {
   binders, slots, allBinders, slotsIn, totals, money, signedMoney, saveSlot, saveSlots, removeSlot, moveToBinder, placeSlot,
   duplicates, twinsOf, deckNames, priceFor, costEach, pageOf, pocketOnPage, positionOf, gridOf, isCase,
@@ -31,7 +31,7 @@ const SHOW = {
   graded: ['Graded', (s) => s.grading === 'graded'],
   submitted: ['Sent to grade', (s) => s.grading === 'submitted'],
   signed: ['Signed', (s) => s.signed],
-  foil: ['Foil / etched', (s) => s.finish !== 'nonfoil'],
+  foil: ['Foil, etched, or holo', (s) => isShiny(s.finish)],
   unpriced: ['No market price', (s) => s.marketPrice == null],
 };
 
@@ -45,7 +45,7 @@ const COLUMNS = [
   ['set', 'Set', (s) => `${s.setCode} ${String(s.collectorNumber).padStart(5, '0')}`],
   ['year', 'Year', (s) => s.releaseYear],
   ['finish', 'Finish', (s) => s.finish],
-  ['rarity', 'R', (s) => Object.keys(RARITIES).indexOf(s.rarity)],
+  ['rarity', 'R', (s) => `${Object.keys(RARITIES).includes(s.rarity) ? Object.keys(RARITIES).indexOf(s.rarity) : 9}${s.rarity}`],
   ['owned', 'Owned', (s) => (s.owned ? 1 : 0), true],
   ['copies', 'Copies', (s) => (s.owned ? s.copies : 0), true],
   ['dupes', 'Dupes', (s) => duplicates(s), true],
@@ -176,8 +176,8 @@ function row(ctx, s, cols) {
       s.variant ? h('small', { class: 'ct-dim ct-variant' }, s.variant) : null),
     set: () => h('td', { title: s.setName }, h('span', { class: 'ct-setcode' }, s.setCode.toUpperCase()), ` #${s.collectorNumber}`, h('small', { class: 'ct-dim ct-setname' }, s.setName)),
     year: () => h('td', { class: 'ct-dim' }, s.releaseYear),
-    finish: () => h('td', {}, selectCell('finish', Object.fromEntries((s.finishes?.length ? s.finishes : Object.keys(FINISHES)).map((f) => [f, FINISHES[f] ?? f])), s.finish, (v) => put({ finish: v }))),
-    rarity: () => h('td', { class: `ct-rarity ${s.rarity}`, title: s.rarity }, RARITIES[s.rarity] ?? ''),
+    finish: () => h('td', {}, selectCell('finish', Object.fromEntries((s.finishes?.length ? s.finishes : Object.keys(finishesOf(gameOf(s)))).map((f) => [f, finishName(f)])), s.finish, (v) => put({ finish: v }))),
+    rarity: () => h('td', { class: `ct-rarity ${s.rarity}`, title: s.rarity }, rarityShort(s.rarity)),
     owned: () => h('td', { class: 'ct-center' }, boxCell('owned', s.owned, (v) => put({ owned: v }), 'Owned')),
     copies: () => h('td', {}, textCell('copies', s.copies, (v) => put({ copies: Math.max(1, Math.round(Number(v) || 1)) }), { inputmode: 'numeric', class: 'ct-cell ct-num ct-narrow' })),
     dupes: () => {
@@ -189,7 +189,7 @@ function row(ctx, s, cols) {
     paid: () => h('td', {}, moneyCell('paid', s.purchasePrice, (v) => put({ purchasePrice: v }), { placeholder: '—' })),
     shipping: () => h('td', {}, moneyCell('shipping', s.shippingEach, (v) => put({ shippingEach: v }), { placeholder: '—', title: 'This card\'s share of the postage, per copy (added to what it cost you)' })),
     market: () => h('td', { class: s.marketManual ? 'ct-manual' : '' }, moneyCell('market', s.marketPrice, (v) => put({ marketPrice: v ?? priceFor(s.prices, s.finish), marketManual: v != null }), {
-      placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : 'TCGplayer market price, from Scryfall. Type over it to use your own.',
+      placeholder: '—', title: s.marketManual ? 'Your own price (clear it to go back to TCGplayer\'s)' : `TCGplayer market price, from ${GAMES[gameOf(s)].source}. Type over it to use your own.`,
     })),
     gain: () => { const g = gainOf(s); return h('td', { class: `ct-num ${g == null ? 'ct-dim' : g >= 0 ? 'up' : 'down'}` }, g == null ? '—' : signedMoney(g)); },
     grading: () => h('td', { class: 'ct-grading' },
@@ -226,7 +226,9 @@ function bulkBar(ctx) {
       const deck = v === '__none' ? '' : v === '__new' ? prompt('Deck name:')?.trim() : v;
       if (deck != null) apply({ deck });
     }),
-    menu('More…', [['display', 'Put on display'], ['undisplay', 'Take off display'], ['signed', 'Mark signed'], ['unsigned', 'Not signed'], ['foil', 'Finish: foil'], ['nonfoil', 'Finish: non-foil']], (v) => {
+    menu('More…', [['display', 'Put on display'], ['undisplay', 'Take off display'], ['signed', 'Mark signed'], ['unsigned', 'Not signed'], ['foil', 'Finish: foil'], ['nonfoil', 'Finish: non-foil'],
+      // Pokémon printings, when there are Pokémon cards (each card changes only if it comes in that printing).
+      ...(slots.all().some((x) => gameOf(x) === 'pokemon') ? [['holofoil', 'Finish: holo'], ['reverse-holofoil', 'Finish: reverse holo'], ['normal', 'Finish: normal']] : [])], (v) => {
       if (v === 'display' || v === 'undisplay') apply({ onDisplay: v === 'display' });
       else if (v === 'signed' || v === 'unsigned') apply({ signed: v === 'signed' });
       else { saveSlots(chosen().map((s) => (s.finishes?.includes(v) ? { ...s, finish: v, marketPrice: s.marketManual ? s.marketPrice : priceFor(s.prices, v) } : s))); ctx.refresh(); }
@@ -244,13 +246,13 @@ function bulkBar(ctx) {
 // ---- CSV -----------------------------------------------------------------------------
 function downloadCsv(rows, binder) {
   const head = ['Binder', 'Page', 'Pocket', 'Name', 'Set', 'Set name', 'Number', 'Year', 'Rarity', 'Variant', 'Finish', 'Owned', 'Copies', 'Duplicates',
-    'Condition', 'Purchase price', 'Shipping (each)', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Scryfall ID'];
+    'Condition', 'Purchase price', 'Shipping (each)', 'Market price', 'Market price is mine', 'Gain', 'Grading', 'Grader', 'Grade', 'Signed', 'Deck', 'On display', 'Notes', 'Game', 'Card ID (Scryfall or TCGdex)'];
   const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = rows.map((s) => {
     const inCase = isCase(binderOf(s));
     return [binderName(s), inCase ? '' : pageOf(binderOf(s), s.position), inCase ? '' : pocketOnPage(binderOf(s), s.position), s.name, s.setCode.toUpperCase(), s.setName, s.collectorNumber, s.releaseYear, s.rarity, s.variant,
-      FINISHES[s.finish] ?? s.finish, s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.condition, s.purchasePrice ?? '', s.shippingEach ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
-      GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, s.scryfallId].map(q).join(',');
+      finishName(s.finish), s.owned ? 'yes' : 'no', s.owned ? s.copies : 0, duplicates(s), s.condition, s.purchasePrice ?? '', s.shippingEach ?? '', s.marketPrice ?? '', s.marketManual ? 'yes' : '', gainOf(s)?.toFixed(2) ?? '',
+      GRADING[s.grading] ?? s.grading, s.grader, s.grade, s.signed ? 'yes' : '', s.deck, s.onDisplay ? 'yes' : '', s.notes, GAMES[gameOf(s)].name, s.scryfallId].map(q).join(',');
   });
   const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');

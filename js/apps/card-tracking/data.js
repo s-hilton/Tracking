@@ -1,6 +1,7 @@
 // Data for The Manavault: binders and the cards in them, synced to Supabase.
 //
-//   binders  the binders on the shelves, in your order (position)
+//   binders  the binders on the shelves, in your order (position), each for one game
+//            (game: '' or 'mtg' = Magic, 'pokemon' = Pokémon)
 //            and their layout: rows × cols pockets a page, how many pages.
 //            Plus the graded case (kind 'case'): graded cards that aren't in a binder.
 //   slots    a card in a pocket (position = pocket number in the binder from 0; gaps allowed): an exact printing, whether you own it yet, copies,
@@ -47,11 +48,14 @@ export const binders = define('card_binders', 'cards:binders', {
   color: ['color', 'text'],
   notes: ['notes', 'text'],
   kind: ['kind', 'text'],
+  game: ['game', 'text'],
 });
 
 export const slots = define('card_slots', 'cards:slots', {
   binderId: ['binder_id', 'text'],
   position: ['position', 'int'],
+  game: ['game', 'text'],
+  // The card's id at its source: Scryfall's for Magic, TCGdex's for Pokémon (e.g. sv03.5-151).
   scryfallId: ['scryfall_id', 'text'],
   oracleId: ['oracle_id', 'text'],
   name: ['name', 'text'],
@@ -184,7 +188,7 @@ const allAt = (binderId, position) => slotsIn(binderId).filter((s) => s.position
 export const lastPocket = (binderId) => Math.max(-1, ...slotsIn(binderId).map((s) => s.position));
 
 export const blankSlot = (extra = {}) => ({
-  binderId: '', position: 0, scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
+  binderId: '', position: 0, game: '', scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
   owned: false, copies: 1, purchasePrice: null, shippingEach: null, condition: '', marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
   grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
@@ -195,7 +199,7 @@ export const blankSlot = (extra = {}) => ({
 // Unknown (null) until you've given the price you paid.
 export const costEach = (s) => (s.purchasePrice == null ? null : s.purchasePrice + (s.shippingEach ?? 0));
 
-// The market price of a printing in a finish, from the prices Scryfall gave us.
+// The market price of a printing in a finish, from the prices its source gave us.
 export const priceFor = (prices, finish) => prices?.[finish] ?? null;
 
 // Move every card at or after `from` along by `by` pockets (to open up a gap).
@@ -204,7 +208,7 @@ function shiftFrom(binderId, from, by) {
   if (moved.length) slots.upsertMany(moved);
 }
 
-// Add printings (drafts from scryfall.js) to a binder. Where they go:
+// Add printings (drafts from scryfall.js or pokemon.js) to a binder. Where they go:
 //   'end'     after the last card (default)
 //   'empty'   the first empty pockets, from the front
 //   'at'      the first empty pockets from pocket `start` on
@@ -378,12 +382,12 @@ export const pendingDeals = () => deals.all().filter((d) => d.status === 'waitin
 export const outLine = (slot, qty = 1) => ({
   key: uid(), slotId: slot.id, binderId: slot.binderId,
   place: (() => { const b = binders.get(slot.binderId); return b ? `${b.name} · ${placeLabel(b, slot.position)}` : ''; })(),
-  scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
+  game: slot.game, scryfallId: slot.scryfallId, oracleId: slot.oracleId, name: slot.name, setCode: slot.setCode, setName: slot.setName,
   collectorNumber: slot.collectorNumber, finish: slot.finish, imageUrl: slot.imageUrl, variant: slot.variant,
   grading: slot.grading, grader: slot.grader, grade: slot.grade, signed: slot.signed, condition: slot.condition,
   qty, basis: costEach(slot), value: slot.marketPrice, price: slot.marketPrice,
 });
-// A Scryfall printing → a line in "cards coming in" (or a card going out that isn't in a binder).
+// A printing (Scryfall or TCGdex) → a line in "cards coming in" (or a card going out that isn't in a binder).
 export const inLine = (d, finish = '') => {
   const f = finish && d.finishes?.includes(finish) ? finish : d.finishes?.[0] ?? 'nonfoil';
   const value = priceFor(d.prices, f);

@@ -24,8 +24,10 @@ import investorTracker from './investor-tracker/investor-tracker.js';
 import landSearch from './land-search/land-search.js';
 import rolodex from './rolodex/rolodex.js';
 import cardTracking from './card-tracking/card-tracking.js';
+import collectibles from './collectibles/collectibles.js';
+import collecting from './collecting/collecting.js';
 
-const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, cardTracking, webApps];
+const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, collecting, cardTracking, collectibles, webApps];
 
 const withDefaults = (app) => ('requiresSignIn' in app ? app : { ...app, requiresSignIn: true });
 
