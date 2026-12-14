@@ -107,9 +107,17 @@ function zoomable(content) {
     h('button', { type: 'button', class: 'ct-btn small', title: 'Show the whole spread', onclick: () => { zoomPref = 'fit'; save(ZOOM_KEY, zoomPref); apply(); } }, 'Fit'));
   let cur = 1;
   let natural = 0; // the spread's width at full size
-  const fit = () => Math.min(1, Math.max(0.25, (box.clientWidth - 2) / (natural || 1)));
+  let naturalH = 0; // and height
+  // Fit: the whole spread across the window's width and, when the window is short (a phone
+  // on its side, an unfolded iPhone Duo), its height too, so both pages show at once.
+  const fit = () => {
+    const wide = (box.clientWidth - 2) / (natural || 1);
+    const scroller = box.closest('.ct-content');
+    const tall = scroller && innerHeight < 760 ? (scroller.clientHeight - 16) / (naturalH || 1) : Infinity;
+    return Math.min(1, Math.max(0.25, Math.min(wide, tall)));
+  };
   function apply() {
-    if (!natural) { inner.style.zoom = 1; natural = inner.offsetWidth; }
+    if (!natural) { inner.style.zoom = 1; natural = inner.offsetWidth; naturalH = inner.offsetHeight; }
     cur = zoomPref === 'fit' ? fit() : clampZoom(zoomPref);
     inner.style.zoom = cur;
     pct.textContent = `${Math.round(cur * 100)}%`;

@@ -8,6 +8,8 @@ import { initAccount, showSignIn } from './account.js';
 import { h, appIcon, glyph, iconContent } from './ui.js';
 import { createStickyNote } from './todos.js';
 import { sendIntent } from './intents.js';
+import { arrange, arranging, inOrder } from './arrange.js';
+import { onSetting } from './synced.js';
 
 applyPrefs();
 registerPWA();
@@ -15,7 +17,10 @@ initCloud();
 initAccount();
 
 const $ = (selector) => document.querySelector(selector);
-const mobileQuery = window.matchMedia('(max-width: 768px)');
+// Phone layout (one app at a time, full screen): narrow screens, and short touch screens
+// such as a phone on its side or an unfolded iPhone Duo in landscape (where Split View
+// gives each app half the screen, which is narrow anyway).
+const mobileQuery = window.matchMedia('(max-width: 768px), (pointer: coarse) and (max-height: 720px)');
 
 const wm = createWindowManager({
   layer: $('#windows'),
@@ -58,9 +63,13 @@ function badgeOf(app) {
 
 const icon = (app) => appIcon(app, (id) => openApp(id), { locked: app.requiresSignIn && needsSignIn(), badge: badgeOf(app) });
 
+// Icons go in the order you've dragged them into (synced; see js/arrange.js).
 function renderIcons() {
-  $('#icons').replaceChildren(...getDesktopApps().map(icon));
+  if (arranging()) return; // not while an icon is under your finger
+  $('#icons').replaceChildren(...inOrder(getDesktopApps(), 'desktop:icons').map(icon));
 }
+arrange($('#icons'), 'desktop:icons');
+onSetting('desktop:icons', () => renderIcons()); // moved on another device
 
 // ---- Sticky note: to-dos gathered from every app (see js/todos.js) ---------------
 const sticky = createStickyNote({ getApps, openApp });

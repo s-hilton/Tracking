@@ -41,6 +41,7 @@ export function glyph(app, size = '') {
 export function appIcon(app, onOpen, { locked = false, badge = 0 } = {}) {
   return h('button', {
     class: `app-icon${locked ? ' locked' : ''}`,
+    'data-app': app.id,
     title: locked ? `${app.name} (sign in to open)` : badge ? `${app.name} (${badge} need attention)` : app.name,
     onclick: () => onOpen(app.id),
   },
