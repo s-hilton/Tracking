@@ -259,7 +259,7 @@
 }
 .ct-plaque b { font: 800 14px var(--display); }
 .ct-plaque .up { color: #1f5f32; } .ct-plaque .down { color: #7d1d12; }
-.ct-room-actions { display: flex; gap: 8px; }
+.ct-room-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ct-room-hint { position: relative; z-index: 2; margin: 26px 0 -10px; text-align: center; color: #e9cf8e; font-style: italic; }
 .ct-shelf-items { min-height: 150px; gap: 6px; padding: 18px 18px 0; }
 .ct-shelf:first-of-type { margin-top: 30px; }

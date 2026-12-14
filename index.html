@@ -37,6 +37,13 @@
     <div id="switcher-list" class="switcher-list"></div>
   </div>
 
+  <!-- iPhone Duo (and any phone with a status column on its side): one button for the controls. -->
+  <button id="btn-controls" class="controls-btn" aria-label="Controls" aria-haspopup="menu" aria-expanded="false" aria-controls="controls">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+    <span id="controls-count" class="badge" hidden></span>
+  </button>
+  <div id="controls" class="controls-menu" role="menu" aria-label="Controls" hidden></div>
+
   <nav id="taskbar" aria-label="Taskbar">
     <button id="btn-launcher" class="tb-btn" aria-label="All apps" title="All apps">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
