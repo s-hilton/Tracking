@@ -54,7 +54,7 @@ When you deploy changes, bump `VERSION` in `sw.js` so installed copies pick up t
 
 **Arranging icons:** drag an icon to a new spot on the dashboard or inside a folder (on a phone, press and hold it first, then drag). Alt + arrow keys move the focused icon too. The order syncs to your other devices.
 
-**Phones and the iPhone Duo:** narrow screens, and short touch screens (a phone on its side, an unfolded iPhone Duo in landscape, or either half of its Split View), get the phone layout: one app at a time, full screen. In landscape the to-do note sits beside the icons, the bars get slimmer, and The Manavault fits a whole binder spread on screen.
+**Phones and the iPhone Duo:** narrow screens, and short touch screens (a phone on its side, an unfolded iPhone Duo in landscape, or either half of its Split View), get the phone layout: one app at a time, full screen. In landscape the to-do note sits beside the icons, the bars get slimmer, and The Manavault fits a whole binder spread on screen. When the screen is at least 600px wide (an unfolded iPhone Duo, either way up), Home, All apps, Open apps, and Sign out move from the bottom bar to a rail on the right, styled after Apple's Human Interface Guidelines.
 
 ## Project layout
 

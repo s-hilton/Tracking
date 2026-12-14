@@ -40,14 +40,21 @@
   <nav id="taskbar" aria-label="Taskbar">
     <button id="btn-launcher" class="tb-btn" aria-label="All apps" title="All apps">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+      <span class="tb-label">All apps</span>
     </button>
     <div id="task-list" class="task-list"></div>
     <button id="btn-home" class="tb-btn mobile-only" aria-label="Home" title="Home">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+      <span class="tb-label">Home</span>
     </button>
     <button id="btn-switcher" class="tb-btn mobile-only" aria-label="Open apps" title="Open apps">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+      <span class="tb-label">Open apps</span>
       <span id="switcher-count" class="badge" hidden></span>
+    </button>
+    <button id="btn-signout" class="tb-btn rail-only" aria-label="Sign out" title="Sign out" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M14 8l4 4-4 4M18 12H9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="tb-label">Sign out</span>
     </button>
     <time id="tb-clock" class="tb-clock"></time>
   </nav>

@@ -678,3 +678,77 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
   body.mobile .titlebar { height: 38px; }
   body.mobile .tb-btn { height: 40px; }
 }
+
+/* ---- Side rail (an unfolded iPhone Duo, or any phone with room on its side) -----------
+   Follows Apple's Human Interface Guidelines for a side tab bar: translucent material with a
+   hairline edge, a glyph over a short label, targets of at least 44pt, and Sign out set apart
+   at the bottom in the destructive red. Home, All apps, Open apps, and Sign out live here. */
+.tb-label, .rail-only { display: none; }
+@media (min-width: 600px) {
+  body.mobile {
+    --safe-right: env(safe-area-inset-right, 0px);
+    --rail-w: calc(78px + var(--safe-right));
+    --taskbar-h: 0px;
+  }
+  body.mobile #desktop,
+  body.mobile .switcher { right: var(--rail-w); }
+  body.mobile #desktop { padding-right: 0; }
+  body.mobile .window,
+  body.mobile .window.maximized { width: calc(100% - env(safe-area-inset-left, 0px)); }
+
+  body.mobile #taskbar {
+    top: var(--top);
+    bottom: 0;
+    left: auto;
+    right: 0;
+    width: var(--rail-w);
+    height: auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 12px var(--safe-right) calc(12px + var(--safe-bottom)) 0;
+    border-top: 0;
+    border-left: 0.5px solid var(--border);
+    backdrop-filter: blur(30px) saturate(1.8);
+    -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  }
+  body.mobile #taskbar .tb-btn {
+    width: 66px;
+    height: auto;
+    min-height: 56px;
+    padding: 7px 0 6px;
+    gap: 3px;
+    align-content: center;
+    border-radius: 14px;
+    color: var(--muted);
+    transition: background-color 0.15s, color 0.15s;
+  }
+  body.mobile #taskbar .tb-btn:active { background: var(--surface-3); color: var(--accent); }
+  body.mobile #taskbar .tb-btn svg { width: 26px; height: 26px; }
+  body.mobile .rail-only { display: grid; }
+  body.mobile .tb-label {
+    display: block;
+    font: 500 10.5px/1.15 -apple-system, system-ui, sans-serif;
+    letter-spacing: 0.01em;
+    text-align: center;
+  }
+  /* Home first, then All apps, then Open apps; Sign out sits alone at the bottom. */
+  body.mobile #btn-home { order: 1; }
+  body.mobile #btn-launcher { order: 2; }
+  body.mobile #btn-switcher { order: 3; }
+  body.mobile #taskbar #btn-signout { order: 4; margin-top: auto; color: #ff453a; }
+  :root[data-theme="light"] body.mobile #taskbar #btn-signout { color: #ff3b30; }
+  body.mobile #switcher-count { top: 4px; right: 10px; }
+  body.mobile .top-signout { display: none; }
+
+  /* All apps opens beside the rail, like a popover. */
+  body.mobile .overlay-panel {
+    left: auto;
+    right: calc(var(--rail-w) + 10px);
+    top: calc(var(--top) + 10px);
+    bottom: auto;
+    width: min(440px, calc(100vw - var(--rail-w) - 20px));
+    max-height: calc(100dvh - var(--top) - var(--safe-bottom) - 20px);
+  }
+  body.mobile .toast { right: calc(var(--rail-w) + 16px); bottom: calc(var(--safe-bottom) + 16px); }
+}
