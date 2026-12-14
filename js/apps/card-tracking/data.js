@@ -49,6 +49,8 @@ export const binders = define('card_binders', 'cards:binders', {
   notes: ['notes', 'text'],
   kind: ['kind', 'text'],
   game: ['game', 'text'],
+  // 0 = an ordinary binder; otherwise a Pokédex binder starting at this Pokédex number.
+  dexStart: ['dex_start', 'int'],
 });
 
 export const slots = define('card_slots', 'cards:slots', {
@@ -91,6 +93,8 @@ export const slots = define('card_slots', 'cards:slots', {
   deck: ['deck', 'text'],
   onDisplay: ['on_display', 'bool'],
   notes: ['notes', 'text'],
+  // In a Pokédex binder: the Pokédex number of the Pokémon this card stands for (0 = none).
+  dex: ['dex', 'int'],
 });
 
 export const deals = define('card_deals', 'cards:deals', {
@@ -137,7 +141,7 @@ export function gradedCase() {
 export function saveBinder(record) {
   const existing = record.id ? binders.get(record.id) : null;
   const position = existing?.position ?? record.position ?? (Math.max(-1, ...binders.all().map((b) => b.position)) + 1);
-  const next = stamp({ name: '', color: '', notes: '', rows: 3, cols: 3, pages: 20, firstRight: true, ...existing, ...record, position, id: record.id ?? uid() });
+  const next = stamp({ name: '', color: '', notes: '', rows: 3, cols: 3, pages: 20, firstRight: true, dexStart: 0, ...existing, ...record, position, id: record.id ?? uid() });
   binders.upsert(next);
   return next;
 }
@@ -164,6 +168,12 @@ export function gridOf(binder) {
   const cols = Math.min(8, Math.max(1, binder?.cols || 3));
   return { rows, cols, per: rows * cols, pages: Math.max(1, binder?.pages || 20), firstRight: binder?.firstRight ?? true };
 }
+// Pokédex binders: one Pokémon a pocket, in Pokédex order, from binder.dexStart.
+export const isDex = (binder) => (binder?.dexStart ?? 0) > 0;
+export const pocketsIn = (binder) => gridOf(binder).per * gridOf(binder).pages;
+export const dexEnd = (binder) => binder.dexStart + pocketsIn(binder) - 1; // the last number that fits
+export const dexBinders = () => shelfBinders().filter(isDex).sort((a, b) => a.dexStart - b.dexStart);
+export const dexNo = (n) => `#${String(n).padStart(3, '0')}`;
 // Pocket number (from 0) ↔ page and pocket on that page (both from 1).
 export const pageOf = (binder, position) => Math.floor(position / gridOf(binder).per) + 1;
 export const pocketOnPage = (binder, position) => (position % gridOf(binder).per) + 1;
@@ -194,7 +204,7 @@ export const blankSlot = (extra = {}) => ({
   binderId: '', position: 0, game: '', lang: '', scryfallId: '', oracleId: '', name: '', setCode: '', setName: '', collectorNumber: '', releaseYear: '',
   rarity: '', variant: '', finish: 'nonfoil', finishes: ['nonfoil'], imageUrl: '', typeLine: '', manaCost: '', scryfallUri: '', tcgplayerUrl: '',
   owned: false, copies: 1, purchasePrice: null, shippingEach: null, condition: '', marketPrice: null, marketManual: false, prices: {}, pricesAt: null,
-  grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '',
+  grading: 'raw', grader: '', grade: '', signed: false, deck: '', onDisplay: false, notes: '', dex: 0,
   ...extra,
 });
 

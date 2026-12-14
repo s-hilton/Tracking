@@ -741,3 +741,10 @@ td.ct-grading .ct-cell { display: inline-block; vertical-align: middle; }
 .ct-hand-photo .ct-face-blank { width: 100%; aspect-ratio: 63 / 88; border-radius: 4.5% / 3.2%; object-fit: cover; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
 .ct-photo-row { flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; }
 .ct-hand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+
+/* ---- Pokédex binders ------------------------------------------------------------------ */
+.ct-dex-pick { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ct-dex-pick p { margin: 0; flex-basis: 100%; }
+.ct-dex-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border: 1px solid rgba(214, 178, 106, 0.35); border-radius: 8px; color: var(--parchment); font-size: 13.5px; }
+.ct-dex-bar.over { border-color: #e0a040; background: rgba(224, 160, 64, 0.14); }
+.ct-badge.dex { background: rgba(20, 14, 8, 0.82); color: #f3d98b; font-variant-numeric: tabular-nums; }

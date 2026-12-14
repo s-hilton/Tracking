@@ -2,17 +2,23 @@
 // Drag a binder to a new spot (any shelf), or use Move left / right in its settings.
 import { h } from '../../ui.js';
 import { BINDER_COLORS, PER_SHELF, GRIDS, GAMES, binderColor, gameOf } from './config.js';
-import { allBinders, shelfBinders, gradedSlots, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals } from './data.js';
+import { allBinders, shelfBinders, gradedSlots, allSlots, slotsIn, totals, money, signedMoney, saveBinder, moveBinder, removeBinder, gridOf, lastPocket, closeGaps, pendingDeals, dexNo } from './data.js';
 import { panel, field } from './parts.js';
+import { nextDexStart, dexFits } from './dex.js';
 import { refreshButton } from './binder.js';
 
 export function room(ctx) {
   const list = shelfBinders();
-  const t = totals(allSlots());
+  const every = allSlots();
+  const t = totals(every);
+  const perGame = Object.keys(GAMES).map((g) => [g, totals(every.filter((s) => gameOf(s) === g))]).filter(([, x]) => x.cards);
 
   const plaque = h('div', { class: 'ct-plaque' },
     h('span', {}, h('b', {}, String(list.length)), ` binder${list.length === 1 ? '' : 's'}`),
-    h('span', {}, h('b', {}, `${t.owned.toLocaleString()} / ${t.cards.toLocaleString()}`), ' cards owned'),
+    // Owned and wanted, for each game on its own (a game with no cards yet is left out).
+    ...(perGame.length ? perGame : [['', t]]).map(([g, x]) => h('span', { class: 'ct-plaque-game' },
+      g ? `${GAMES[g].name}: ` : '',
+      h('b', {}, x.owned.toLocaleString()), ' owned · ', h('b', {}, x.needed.toLocaleString()), ' wanted')),
     h('span', {}, h('b', {}, money(t.value, { round: true })), ' value'),
     t.gain != null ? h('span', { class: t.gain >= 0 ? 'up' : 'down' }, signedMoney(Math.round(t.gain)), ' vs paid') : null);
 
@@ -138,11 +144,39 @@ export function editBinder(ctx, existing = null) {
   const gameSeg = h('div', { class: 'ct-seg', role: 'group', 'aria-label': 'Game' });
   const drawGame = () => gameSeg.replaceChildren(...Object.entries(GAMES).map(([g, x]) => h('button', {
     type: 'button', class: draft.game === g ? 'on' : '', 'aria-pressed': String(draft.game === g), disabled: count > 0 && draft.game !== g,
-    onclick: () => { draft.game = g; drawGame(); },
+    onclick: () => { draft.game = g; drawGame(); drawDex(); },
   }, x.name)));
   drawGame();
   const gameBox = h('div', { class: 'ct-row' }, gameSeg,
     h('span', { class: 'ct-dim small' }, count ? 'It has cards in it, so its game is set.' : 'Magic cards come from Scryfall, and Pokémon cards from TCGdex.'));
+
+  // A Pokédex binder: one Pokémon a pocket, in Pokédex order, each filled with a random card
+  // of that Pokémon until you choose the exact one. Chosen when it's made (or while it's empty).
+  draft.dexStart = draft.dexStart || 0;
+  const dexBox = h('div', { class: 'ct-dex-pick' });
+  const dexField = h('div', { class: 'ct-field wide' }, h('span', {}, 'Pokédex'), dexBox);
+  function drawDex() {
+    dexBox.hidden = false;
+    if (draft.game !== 'pokemon') { draft.dexStart = 0; dexBox.replaceChildren(); dexBox.hidden = true; }
+    else if (count && draft.dexStart) { dexField.hidden = false; return void dexBox.replaceChildren(h('span', { class: 'ct-dim small' }, `A Pokédex binder from ${dexNo(draft.dexStart)}. ${dexFits(draft)}`)); }
+    else if (count) { dexBox.replaceChildren(); dexBox.hidden = true; }
+    dexField.hidden = dexBox.hidden;
+    if (dexBox.hidden) return;
+    const on = draft.dexStart > 0;
+    dexBox.replaceChildren(
+      h('button', {
+        type: 'button', class: `ct-btn small${on ? ' gold' : ''}`, 'aria-pressed': String(on),
+        onclick: () => { draft.dexStart = on ? 0 : nextDexStart(); if (!on && !draft.name.trim()) { draft.name = draft.dexStart === 1 ? 'Pokédex' : `Pokédex from ${dexNo(draft.dexStart)}`; name.value = draft.name; } drawDex(); },
+      }, on ? '✓ Pokédex binder' : 'Make it a Pokédex binder'),
+      on ? h('label', { class: 'ct-check' }, 'starting at #', h('input', {
+        class: 'ct-input ct-mini', type: 'number', min: 1, value: draft.dexStart, 'aria-label': 'First Pokédex number',
+        oninput: (e) => { draft.dexStart = Math.max(1, Math.round(Number(e.target.value) || 1)); fits.textContent = dexFits(draft); },
+      })) : null,
+      h('p', { class: 'ct-dim small wide' }, on ? '' : 'Each pocket holds one Pokémon in Pokédex order, filled with a random card of it to start. Click one to choose the exact card.'),
+    );
+    const fits = h('p', { class: 'ct-dim small ct-dex-fits' }, on ? dexFits(draft) : '');
+    dexBox.append(fits);
+  }
 
   // Layout: a preset or your own rows × columns, and the number of pages.
   const layoutNote = h('p', { class: 'ct-dim small ct-layout-note' });
@@ -164,8 +198,11 @@ export function editBinder(ctx, existing = null) {
     const needs = Math.ceil((last + 1) / per);
     layoutNote.textContent = `${per} pockets a page × ${pages} page${pages === 1 ? '' : 's'} = ${(per * pages).toLocaleString()} cards.`
       + (needs > pages ? ` The cards already in it reach page ${needs}: the extra pages will show as “doesn't fit”.` : '');
+    const fits = dexBox.querySelector('.ct-dex-fits');
+    if (fits && draft.dexStart) fits.textContent = dexFits(draft);
   }
   drawLayout();
+  drawDex();
   const layout = h('div', { class: 'ct-layout' },
     presets,
     h('div', { class: 'ct-row' },
@@ -184,6 +221,7 @@ export function editBinder(ctx, existing = null) {
   panel(ctx, existing ? 'Binder settings' : 'New binder', h('div', { class: 'ct-form' },
     field('Name', name, 'wide'),
     field('Game', gameBox, 'wide'),
+    dexField,
     field('Colour', swatches, 'wide'),
     field('Pages and pockets', layout, 'wide'),
     field('Notes', h('textarea', { class: 'ct-input', rows: 2, oninput: (e) => { draft.notes = e.target.value; } }, draft.notes), 'wide'),

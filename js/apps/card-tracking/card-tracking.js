@@ -89,6 +89,7 @@ export default {
         Object.values(state.sheets).forEach((sh) => { sh.limit = null; });
         state.view = view;
         ctx.note = '';
+        ctx.dexChecked = null; // a Pokédex binder checks for new Pokémon each time it's opened
         render();
         content.scrollTop = 0;
       },
