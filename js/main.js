@@ -173,6 +173,29 @@ function hideOverlays() {
   $('#switcher').hidden = true;
 }
 
+// ---- Screen height ------------------------------------------------------------
+// iOS can keep an old, shorter page size after the iPhone Duo unfolds or turns, which leaves a
+// band at the bottom of the screen that the dashboard never fills. When the dashboard runs as an
+// installed app (full screen), --app-h is the real height of the screen; otherwise it's the
+// page's own height. The phone layout sizes itself from it.
+const fullScreen = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+function fitHeight() {
+  const page = Math.max(innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+  let height = page;
+  if (fullScreen() && screen.width && screen.height) {
+    const sideways = innerWidth > innerHeight;
+    const real = sideways ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    // Only a modest shortfall is the stale size; anything bigger means the screen numbers
+    // describe something else (an external display, Split View), so the page's height wins.
+    if (real > page && real - page <= 160) height = real;
+  }
+  document.documentElement.style.setProperty('--app-h', `${Math.round(height)}px`);
+}
+fitHeight();
+window.addEventListener('resize', fitHeight);
+window.visualViewport?.addEventListener('resize', fitHeight);
+window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
+
 // ---- Wiring ----------------------------------------------------------------
 function syncMode() {
   document.body.classList.toggle('mobile', mobileQuery.matches);
@@ -191,7 +214,7 @@ $('#desktop').addEventListener('pointerdown', hideOverlays);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideOverlays(); });
 
 mobileQuery.addEventListener('change', syncMode);
-window.addEventListener('resize', () => wm.fit());
+window.addEventListener('resize', () => { fitHeight(); wm.fit(); });
 window.addEventListener('auth-changed', () => {
   closeProtectedApps();
   renderIcons(); // lock badges
