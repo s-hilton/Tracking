@@ -5,9 +5,25 @@ import * as scryfall from './scryfall.js';
 import * as pokemon from './pokemon.js';
 import { gameOf, GAMES } from './config.js';
 import { slots, saveSlots, priceFor } from './data.js';
+import { loadSetting, saveSetting, onSetting } from '../../synced.js';
 
 export const sourceFor = (game) => (gameOf({ game }) === 'pokemon' ? pokemon : scryfall);
 export const sourceName = (game) => GAMES[gameOf({ game })].source;
+
+// ---- Languages -----------------------------------------------------------------------
+// Which language each game's lookups use ('en', 'ja' …, or 'all'). Synced, so it's the same
+// on every device.
+const LANG_KEY = 'cards:lang';
+const applyLangs = (saved) => { scryfall.setLanguage(saved?.mtg ?? 'en'); pokemon.setLanguage(saved?.pokemon ?? 'en'); };
+applyLangs(loadSetting(LANG_KEY, {}));
+onSetting(LANG_KEY, applyLangs);
+export const languageOf = (game) => sourceFor(game).getLanguage();
+export function setLanguageFor(game, lang) {
+  sourceFor(game).setLanguage(lang);
+  saveSetting(LANG_KEY, { ...loadSetting(LANG_KEY, {}), [gameOf({ game })]: sourceFor(game).getLanguage() });
+}
+// "JA", "FR" … for a card that isn't in English.
+export const langTag = (x) => (x?.lang && x.lang !== 'en' ? x.lang.toUpperCase() : '');
 
 // ---- Prices ------------------------------------------------------------------------
 let running = false;

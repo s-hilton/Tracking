@@ -57,6 +57,22 @@ function variantOf(card) {
   if (card.textless) add('Textless');
   return bits.join(', ');
 }
+// ---- Languages ------------------------------------------------------------------
+// Scryfall has Magic cards in every language they were printed in. English is the
+// default; another language (or 'all') adds lang: to every search, so names, printings,
+// and sets come back in that language. (Scryfall's prices are mostly for English cards,
+// so a card in another language often has none: type in your own.)
+export const LANGUAGES = {
+  en: 'English', ja: 'Japanese (日本語)', fr: 'French (Français)', de: 'German (Deutsch)', it: 'Italian (Italiano)',
+  es: 'Spanish (Español)', pt: 'Portuguese (Português)', ko: 'Korean (한국어)', ru: 'Russian (Русский)',
+  zhs: 'Chinese, simplified (简体中文)', zht: 'Chinese, traditional (繁體中文)', ph: 'Phyrexian',
+};
+let language = 'en';
+export const getLanguage = () => language;
+export const setLanguage = (lang) => { language = lang === 'all' || LANGUAGES[lang] ? lang : 'en'; };
+const langFilter = () => (language === 'en' ? '' : language === 'all' ? ' lang:any' : ` lang:${language}`);
+const multi = () => (language === 'en' ? '' : '&include_multilingual=true');
+
 // The separate style tags in a printing's label ("Borderless, Galaxy foil" → two tags).
 export const stylesOf = (printing) => (printing.variant ? printing.variant.split(', ') : ['Regular']);
 
@@ -68,6 +84,7 @@ export function draft(card) {
   const finishes = card.finishes?.length ? card.finishes.filter((f) => ['nonfoil', 'foil', 'etched'].includes(f)) : ['nonfoil'];
   return {
     game: 'mtg',
+    lang: card.lang && card.lang !== 'en' ? card.lang : '',
     scryfallId: card.id,
     oracleId: card.oracle_id ?? face.oracle_id ?? '',
     name: card.name,
@@ -90,15 +107,17 @@ export function draft(card) {
 // Card names starting with what you've typed.
 export async function cardNames(prefix) {
   if (prefix.trim().length < 2) return [];
-  return (await call(`/cards/autocomplete?q=${encodeURIComponent(prefix)}`))?.data ?? [];
+  return (await call(`/cards/autocomplete?q=${encodeURIComponent(prefix)}${multi()}`))?.data ?? [];
 }
 
 // Every printing of exactly this name, newest first: every set, and every art style in
 // each set (regular, borderless, showcase, galaxy foil, poster …). Cards printed hundreds of
 // times come in several pages; all of them are followed.
 export async function printingsOf(name) {
-  const q = `!"${name.replace(/"/g, '')}" include:extras`;
-  let page = await call(`/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(q)}`);
+  const clean = name.replace(/"/g, '');
+  // In another language the name may be the printed one (ピカチュウ …), so match that too.
+  const q = language === 'en' ? `!"${clean}" include:extras` : `(!"${clean}" or "${clean}") include:extras${langFilter()}`;
+  let page = await call(`/cards/search?unique=prints&order=released&dir=desc${multi()}&q=${encodeURIComponent(q)}`);
   const cards = [];
   for (let pages = 0; page && pages < 8; pages += 1) {
     cards.push(...page.data.map(draft));
@@ -110,7 +129,8 @@ export async function printingsOf(name) {
 // Any Scryfall search (e.g. "e:dsk r:m", "t:dragon is:showcase"). Follows up to
 // `maxPages` pages of 175. Returns { cards, total }.
 export async function search(query, { maxPages = 4, unique = 'prints' } = {}) {
-  let page = await call(`/cards/search?unique=${unique}&order=set&q=${encodeURIComponent(query)}`);
+  const q = /\blang:/.test(query) ? query : `${query}${langFilter()}`;
+  let page = await call(`/cards/search?unique=${unique}&order=set${multi()}&q=${encodeURIComponent(q)}`);
   const cards = [];
   let pages = 0;
   while (page) {

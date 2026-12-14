@@ -100,6 +100,9 @@ function finish() {
 
 function renderBar() {
   const area = document.querySelector('#account-area');
+  // The side rail on wide phone screens (an unfolded iPhone Duo) has its own Sign out button.
+  const railSignOut = document.querySelector('#btn-signout');
+  if (railSignOut) railSignOut.hidden = !(isConfigured() && currentUser());
   if (!isConfigured()) {
     area.replaceChildren(h('span', { class: 'muted small' }, 'On this device only'));
     return;
@@ -113,7 +116,7 @@ function renderBar() {
     h('span', { class: `sync-dot ${syncStatus().state}`, title: statusText(), 'aria-label': statusText() }),
     h('span', { class: 'avatar', 'aria-hidden': 'true' }, user.email[0].toUpperCase()),
     h('span', { class: 'top-email', title: user.email }, user.email),
-    h('button', { class: 'top-btn', onclick: () => signOut() }, 'Sign out'),
+    h('button', { class: 'top-btn top-signout', onclick: () => signOut() }, 'Sign out'),
   );
 }
 
@@ -121,6 +124,9 @@ export function initAccount() {
   dialog = h('dialog', { class: 'auth-dialog' });
   dialog.addEventListener('close', () => { afterSignIn = null; });
   document.body.append(dialog);
+  document.querySelector('#btn-signout')?.addEventListener('click', () => {
+    if (confirm('Sign out of this device?')) signOut();
+  });
   window.addEventListener('auth-changed', renderBar);
   window.addEventListener('sync-status', renderBar);
   // Arrived from a "reset password" email: ask for the new password.

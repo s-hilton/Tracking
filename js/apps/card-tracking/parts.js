@@ -21,7 +21,7 @@ export function panel(ctx, title, body, actions = null, { wide = false } = {}) {
     actions.extra ?? null,
     actions.remove ? h('button', { type: 'button', class: 'ct-btn danger ct-push', onclick: () => actions.remove(close) }, actions.removeLabel ?? 'Delete') : null) : null));
   ctx.host.append(overlay);
-  overlay.querySelector('input:not([type=hidden]):not([type=checkbox]), select, textarea')?.focus();
+  overlay.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]), select, textarea')?.focus();
   return { overlay, close };
 }
 
@@ -64,3 +64,33 @@ export function manaSymbols(cost) {
     return h('i', { class: `ct-pip ${cls}`, title: s }, sym.length > 2 ? sym[0] : sym);
   });
 }
+
+// ---- Your own photos ---------------------------------------------------------------
+// A photo of a card (from the camera or your files), shrunk to at most 700px tall as a
+// JPEG and kept with the card as a data URL, so it syncs like everything else.
+export function photoFrom(file, max = 700) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(img.src); reject(new Error('That file isn\'t a picture this browser can read.')); };
+    img.src = URL.createObjectURL(file);
+  });
+}
+// A button that asks for a photo (on a phone: take one, or pick one) and hands it over.
+export function photoButton(label, onPhoto, onError = () => {}) {
+  const input = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try { onPhoto(await photoFrom(file)); } catch (err) { onError(err); }
+  } });
+  return h('span', { class: 'ct-photo-btn' }, h('button', { type: 'button', class: 'ct-btn small', onclick: () => input.click() }, label), input);
+}
+export const isOwnPhoto = (url) => typeof url === 'string' && url.startsWith('data:');
