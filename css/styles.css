@@ -703,8 +703,8 @@ body.mobile #desktop { padding-left: env(safe-area-inset-left, 0px); padding-rig
   body.mobile #desktop,
   body.mobile .switcher { right: var(--rail-w); bottom: auto; height: calc(var(--app-h, 100dvh) - var(--top)); }
   body.mobile #desktop { padding-right: 0; }
-  /* Apps run to the bottom edge; their content stops above the home indicator. */
-  body.mobile .window { padding-bottom: var(--safe-bottom); }
+  /* Apps run to the bottom edge, under the home indicator, as Apple's own apps do; their
+     pages scroll, so nothing is stuck beneath it. */
   body.mobile .window,
   body.mobile .window.maximized { width: calc(100% - env(safe-area-inset-left, 0px)); }
 
