@@ -26,8 +26,9 @@ import rolodex from './rolodex/rolodex.js';
 import cardTracking from './card-tracking/card-tracking.js';
 import collectibles from './collectibles/collectibles.js';
 import collecting from './collecting/collecting.js';
+import vendorHall from './vendor-hall/vendor-hall.js';
 
-const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, collecting, cardTracking, collectibles, webApps];
+const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, vendorHall, collecting, cardTracking, collectibles, webApps];
 
 const withDefaults = (app) => ('requiresSignIn' in app ? app : { ...app, requiresSignIn: true });
 
