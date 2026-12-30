@@ -6,6 +6,7 @@ import {
   view, field, choose, seg, opens, statusOptions, statusPicker, nextLabel, detail, section,
   webLink, mailLink, phoneLink, recordEditor, recordPage,
 } from './parts.js';
+import { openImport } from './import.js';
 
 const SORTS = {
   updated: ['Recently updated', (a, b) => (b.updated ?? 0) - (a.updated ?? 0)],
@@ -26,7 +27,9 @@ export function vendorsView(ctx) {
     return view(h('div', { class: 'hall-welcome' },
       h('h2', {}, 'Who should be in the hall?'),
       h('p', { class: 'muted' }, 'Add each business you\'d like to have, permanent or temporary, and keep track of who you\'ve talked to and who\'s in. Follow-ups and meetings that come due show up on your sticky note.'),
-      h('button', { class: 'btn primary', onclick: () => editVendor(ctx) }, '+ Add your first vendor')));
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => editVendor(ctx) }, '+ Add your first vendor'),
+        h('button', { class: 'btn', onclick: () => openImport(ctx) }, 'Import a list'))));
   }
 
   const categories = used(vendors, 'category');
@@ -57,7 +60,8 @@ export function vendorsView(ctx) {
       choose('Category', [['', 'All categories'], ...categories.map((c) => [c, c])], state.category, pick('category')),
       choose('Sort by', Object.entries(SORTS).map(([key, [label]]) => [key, `Sort: ${label}`]), state.sort, pick('sort')),
       seg({ list: 'List', board: 'Board' }, state.vendorView, pick('vendorView')),
-      h('button', { class: 'btn primary', onclick: () => editVendor(ctx) }, '+ Add vendor')),
+      h('button', { class: 'btn primary', onclick: () => editVendor(ctx) }, '+ Add vendor'),
+      h('button', { class: 'btn', title: 'Add vendors from a spreadsheet', onclick: () => openImport(ctx) }, 'Import')),
     results);
 }
 

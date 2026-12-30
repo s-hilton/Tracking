@@ -7,6 +7,7 @@
 //   parts.js      forms, status pickers, timeline, and "Log contact", shared by the screens
 //   overview.js   the plan, progress, and what's coming up
 //   vendors.js, locations.js, tasks.js, notes.js   one screen each
+//   import.js     add vendors from a spreadsheet (.csv, or pasted rows)
 import { h, loadStyles } from '../../ui.js';
 import { onIntent } from '../../intents.js';
 import { loadSetting, saveSetting, onSetting } from '../../synced.js';
