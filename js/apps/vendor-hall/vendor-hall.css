@@ -66,6 +66,9 @@
 .hall-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .hall-card { display: grid; gap: 5px; align-content: start; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); cursor: pointer; overflow-wrap: anywhere; }
 .hall-card:hover, .hall-card:focus-visible { border-color: var(--accent); }
+.hall-card > * { min-width: 0; }
+.hall-card { grid-template-columns: minmax(0, 1fr); }
+.hall-card .hall-due { white-space: normal; }
 .hall-card .hall-pill { margin-top: 3px; }
 .hall-card-head { display: flex; justify-content: space-between; gap: 8px; }
 .hall-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 6px; }
