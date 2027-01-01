@@ -101,10 +101,14 @@
 .plan-rung.dragging .plan-step { border-color: var(--accent); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); }
 .plan-handle { flex: 0 0 34px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: grab; touch-action: none; }
 .plan-handle:active { cursor: grabbing; }
-.plan-rung-body { display: grid; flex: 1; gap: 4px; min-width: 0; padding: 10px 12px 10px 2px; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
-.plan-rung-body:hover strong { text-decoration: underline; }
-.plan-rung-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
-.plan-here { padding: 1px 8px; border-radius: 999px; background: #047857; color: #fff; font-size: 12px; font-weight: 600; }
+.plan-rung-body { display: grid; flex: 1; gap: 6px; min-width: 0; padding: 10px 12px 10px 2px; overflow-wrap: anywhere; }
+.plan-things { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; }
+.plan-thing { display: grid; gap: 2px; align-content: start; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: left; overflow-wrap: anywhere; }
+.plan-thing:hover { border-color: var(--accent); }
+.plan-rung-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.plan-stops { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.plan-stops legend { margin-bottom: 8px; padding: 0; color: var(--muted); font-size: 13px; }
+.plan-here { justify-self: start; padding: 1px 8px; border-radius: 999px; background: #047857; color: #fff; font-size: 12px; font-weight: 600; }
 .plan-flow { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .plan-flow-bar { display: block; height: 100%; border-radius: 3px; background: #10b981; }
 .plan-why { padding: 0 40px; color: var(--muted); text-align: center; }

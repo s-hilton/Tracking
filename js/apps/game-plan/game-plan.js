@@ -13,7 +13,7 @@ import { onIntent } from '../../intents.js';
 import { loadSetting, saveSetting, onSetting } from '../../synced.js';
 import { items, AREAS_KEY, dueSteps, staleGoals, changeStep, nameOf, todayIso, daysSince, planningYear } from './data.js';
 import { home } from './home.js';
-import { ladders, rungName, readyFor } from './climb.js';
+import { ladders, allLadders, rungName, readyFor } from './climb.js';
 import { ladderView } from './ladder.js';
 import { itemPage, updateNumber } from './page.js';
 
@@ -50,7 +50,7 @@ export default {
       };
     }),
     ...staleGoals().map(({ goal, since }) => ({ id: `plan-goal:${goal.id}`, text: `Update your number for ${nameOf(goal)}`, detail: `last updated ${daysSince(since)} days ago`, open: { item: goal.id, update: true } })),
-    ...ladders.all().map((l) => ({ l, rung: readyFor(l) })).filter(({ rung }) => rung).map(({ l, rung }) => ({ id: `plan-rung:${rung.id}`, text: `You’ve saved enough to start ${rungName(rung)}`, detail: 'the next rung on your ladder', open: { ladder: l.id } })),
+    ...allLadders().map((l) => ({ l, rung: readyFor(l) })).filter(({ rung }) => rung).map(({ l, rung }) => ({ id: `plan-rung:${rung.id}`, text: `You’ve saved enough to start ${rungName(rung)}`, detail: 'the next rung on your ladder', open: { ladder: l.id } })),
   ],
 
   mount(root) {
