@@ -80,3 +80,34 @@
   .plan-steps .icon-btn { margin-left: auto; }
 }
 @media (pointer: coarse) { .plan .input, .plan-step-text { font-size: 16px; } } /* keeps iPhones from zooming in */
+
+/* The Ladder view: two rails, with rungs across them */
+.plan-tabs { display: flex; justify-self: start; padding: 3px; border-radius: 9px; background: var(--surface-2); }
+.plan-tabs button { padding: 6px 16px; border: 0; border-radius: 7px; background: none; }
+.plan-tabs button.on { background: var(--accent); color: #fff; }
+.plan-on { border-color: var(--accent); font-weight: 600; }
+.plan-climb { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 560px; margin: 0 auto; }
+.plan-summit { display: grid; justify-items: center; gap: 2px; padding-bottom: 12px; text-align: center; overflow-wrap: anywhere; }
+.plan-summit strong { font-size: 18px; }
+.plan-summit-icon { font-size: 34px; line-height: 1.2; }
+.plan-ladder { --rail: #a16207; position: relative; display: grid; gap: 14px; margin: 0; padding: 18px 0; list-style: none; }
+.plan-ladder:empty { display: none; }
+.plan-ladder::before, .plan-ladder::after { content: ''; position: absolute; top: 0; bottom: 0; width: 10px; border-radius: 5px; background: var(--rail); }
+.plan-ladder::before { left: 18px; }
+.plan-ladder::after { right: 18px; }
+.plan-rung { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.plan-step { display: flex; border: 2px solid var(--rail); border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+.plan-rung.here .plan-step { border-color: #10b981; }
+.plan-rung.dragging .plan-step { border-color: var(--accent); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); }
+.plan-handle { flex: 0 0 34px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: grab; touch-action: none; }
+.plan-handle:active { cursor: grabbing; }
+.plan-rung-body { display: grid; flex: 1; gap: 4px; min-width: 0; padding: 10px 12px 10px 2px; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.plan-rung-body:hover strong { text-decoration: underline; }
+.plan-rung-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.plan-here { padding: 1px 8px; border-radius: 999px; background: #047857; color: #fff; font-size: 12px; font-weight: 600; }
+.plan-flow { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.plan-flow-bar { display: block; height: 100%; border-radius: 3px; background: #10b981; }
+.plan-why { padding: 0 40px; color: var(--muted); text-align: center; }
+.plan-ladder.moving .plan-why { visibility: hidden; } /* the sums are for the old order */
+.plan-ground { padding-top: 8px; text-align: center; }
+.plan-dialog input[type=checkbox] { flex-shrink: 0; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }

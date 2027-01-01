@@ -23,14 +23,16 @@ export function dueLabel(day) {
   return h('span', { class: `plan-due${late > 0 ? ' overdue' : late === 0 ? ' today' : ''}` }, late > 0 ? `${late}d overdue` : late === 0 ? 'today' : shortDate(day));
 }
 
-// A form in a dialog. `submit()` returns false to keep it open.
-export function dialog(host, title, body, { submit }) {
+// A form in a dialog. `submit()` returns false to keep it open; `remove()` adds a button for it.
+export function dialog(host, title, body, { submit, remove, removeLabel }) {
   const el = h('dialog', { class: 'plan-dialog', 'aria-label': title, onclose: () => el.remove() },
     h('form', { class: 'plan-form', onsubmit: (e) => { e.preventDefault(); if (submit() !== false) el.close(); } },
       h('h3', {}, title), ...body,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary' }, 'Save'),
-        h('button', { type: 'button', class: 'btn', onclick: () => el.close() }, 'Cancel'))));
+        h('button', { type: 'button', class: 'btn', onclick: () => el.close() }, 'Cancel'),
+        h('span', { class: 'spacer' }),
+        remove ? h('button', { type: 'button', class: 'btn ghost danger', onclick: () => { remove(); el.close(); } }, removeLabel) : null)));
   host.append(el);
   el.showModal();
 }
