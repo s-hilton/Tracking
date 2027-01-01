@@ -29,9 +29,9 @@ import collecting from './collecting/collecting.js';
 import vendorHall from './vendor-hall/vendor-hall.js';
 import planning from './planning/planning.js';
 import newYearsBingo from './new-years-bingo/new-years-bingo.js';
-import financialGoals from './financial-goals/financial-goals.js';
+import gamePlan from './game-plan/game-plan.js';
 
-const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, vendorHall, collecting, cardTracking, collectibles, planning, financialGoals, newYearsBingo, webApps];
+const APPS = [notes, tasks, rolodex, calculator, clock, settings, astraRetrieval, crewOrchard, crewOutreach, loiTracker, investorTracker, landSearch, vendorHall, collecting, cardTracking, collectibles, planning, gamePlan, newYearsBingo, webApps];
 
 const withDefaults = (app) => ('requiresSignIn' in app ? app : { ...app, requiresSignIn: true });
 
